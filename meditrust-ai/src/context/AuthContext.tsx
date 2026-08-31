@@ -1,5 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, sendPasswordResetEmail } from 'firebase/auth';
+import { 
+  onAuthStateChanged, 
+  createUserWithEmailAndPassword, 
+  signInWithEmailAndPassword, 
+  signOut, 
+  updateProfile, 
+  sendPasswordResetEmail,
+  GoogleAuthProvider,
+  signInWithPopup
+} from 'firebase/auth';
 import { auth } from '../firebase';
 
 export interface UserProfile {
@@ -16,6 +25,7 @@ interface AuthContextType {
   register: (name: string, email: string, mobile: string, password: string, role?: 'patient' | 'doctor') => Promise<boolean>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  loginWithGoogle: (role?: 'patient' | 'doctor') => Promise<boolean>;
   loading: boolean;
 }
 
@@ -37,7 +47,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (profileData.role) role = profileData.role;
             if (profileData.mobile) mobile = profileData.mobile;
           } catch (e) {
-            console.error("Failed to parse profile data from photoURL", e);
+            // photoURL may not be JSON (e.g. Google avatar URL)
           }
         }
         setUser({
@@ -117,6 +127,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   };
 
+  const loginWithGoogle = async (role: 'patient' | 'doctor' = 'patient'): Promise<boolean> => {
+    const provider = new GoogleAuthProvider();
+    // Exclude custom parameters or keep popup standard
+    const userCredential = await signInWithPopup(auth, provider);
+    const firebaseUser = userCredential.user;
+
+    let existingProfile: any = null;
+    if (firebaseUser.photoURL) {
+      try {
+        existingProfile = JSON.parse(firebaseUser.photoURL);
+      } catch (e) {
+        // photoURL is not JSON (it is Google's avatar photoURL)
+      }
+    }
+
+    if (!existingProfile || !existingProfile.role) {
+      const profileData = { role, mobile: '' };
+      await updateProfile(firebaseUser, {
+        photoURL: JSON.stringify(profileData)
+      });
+      setUser({
+        name: firebaseUser.displayName || '',
+        email: firebaseUser.email || '',
+        mobile: '',
+        role: role
+      });
+    } else {
+      setUser({
+        name: firebaseUser.displayName || '',
+        email: firebaseUser.email || '',
+        mobile: existingProfile.mobile || '',
+        role: existingProfile.role
+      });
+    }
+
+    return true;
+  };
+
   const logout = async () => {
     await signOut(auth);
     setUser(null);
@@ -133,7 +181,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAuthenticated = user !== null;
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, login, register, logout, resetPassword, loading }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, login, register, logout, resetPassword, loginWithGoogle, loading }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,7 +1,10 @@
 import { ArrowRight, ShieldCheck, Activity, BrainCircuit } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 export default function LandingPage() {
+  const { isAuthenticated, loading } = useAuth();
+
   return (
     <div className="bg-slate-50">
       {/* Hero Section */}
@@ -24,14 +27,34 @@ export default function LandingPage() {
           <p className="max-w-2xl mx-auto text-xl text-slate-600 mb-10">
             MediTrust AI analyzes your symptoms and history to predict potential health risks. We don't just give you a score—we explain exactly why, so you can take control of your health.
           </p>
-          <div className="flex flex-col sm:flex-row justify-center gap-4">
-            <Link to="/register" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded-xl transition-all shadow-lg shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-1">
-              Start Free Assessment <ArrowRight className="ml-2 h-5 w-5" />
-            </Link>
-            <Link to="/login" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all">
-              Login to Dashboard
-            </Link>
-          </div>
+          
+          {!loading ? (
+            <div className="flex flex-col sm:flex-row justify-center gap-4">
+              {isAuthenticated ? (
+                <>
+                  <Link to="/assessment" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded-xl transition-all shadow-lg shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-1">
+                    Start Health Assessment <ArrowRight className="ml-2 h-5 w-5" />
+                  </Link>
+                  <Link to="/dashboard" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all">
+                    Go to Dashboard
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link to="/register" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded-xl transition-all shadow-lg shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-1">
+                    Start Free Assessment <ArrowRight className="ml-2 h-5 w-5" />
+                  </Link>
+                  <Link to="/login" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all">
+                    Login to Dashboard
+                  </Link>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row justify-center gap-4 h-[58px]">
+              {/* Invisible spacer to prevent layout flickering */}
+            </div>
+          )}
         </div>
       </section>
 
