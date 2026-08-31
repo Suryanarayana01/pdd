@@ -58,13 +58,31 @@ jobs:
         run: |
           node selenium-tests/run-load-test.js
 
-      - name: Collect and Upload All Excel Spreadsheets Test Reports
+      - name: Upload Web E2E Test Report
         uses: actions/upload-artifact@v4
         with:
-          name: all-excel-test-reports
+          name: web-e2e-report
+          path: selenium-tests/medi_trust_test_suite_report.xlsx
+
+      - name: Upload Mobile E2E Test Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-e2e-report
+          path: appium-tests/appium_mobile_test_report.xlsx
+
+      - name: Upload Baseline Load Test Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-report
+          path: selenium-tests/load_test_metrics_report.xlsx
+
+      - name: Upload Security Vulnerability Findings
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-review-findings
           path: |
-            selenium-tests/medi_trust_test_suite_report.xlsx
-            appium-tests/appium_mobile_test_report.xlsx
-            selenium-tests/load_test_metrics_report.xlsx
             Vulnerability Test Results/findings.xlsx
             Vulnerability Test Results/endpoint-inventory.xlsx
+            Vulnerability Test Results/security-review.md
+            Vulnerability Test Results/executive-summary.md
+            Vulnerability Test Results/dependency-report.md
