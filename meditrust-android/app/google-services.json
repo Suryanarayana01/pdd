@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "879820126479",
+    "project_id": "meditrust-ai",
+    "storage_bucket": "meditrust-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:879820126479:android:b7304a1813f5dd06a2a67a",
+        "android_client_info": {
+          "package_name": "com.example.meditrust"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLsr4MLQ_JraCS5NdSud4k4pWZ0pyqxEQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

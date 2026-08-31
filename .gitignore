@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+/meditrust-ai/node_modules/
+/selenium-tests/node_modules/
+/appium-tests/node_modules/
+
+# Build Outputs
+dist/
+build/
+/meditrust-ai/dist/
+/meditrust-android/app/build/
+
+# Tools
+mingit/
+mingit.zip
+
+# IDEs & System files
+.idea/
+.gradle/
+.kotlin/
+*.log
+local.properties
+.DS_Store
+Thumbs.db

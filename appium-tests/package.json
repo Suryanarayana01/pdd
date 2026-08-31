@@ -1,0 +1,14 @@
+{
+  "name": "meditrust-appium-tests",
+  "version": "1.0.0",
+  "description": "MediTrust AI Mobile Appium E2E Tests and Report Generator",
+  "main": "tests/login-tests.js",
+  "scripts": {
+    "test": "node tests/login-tests.js",
+    "report": "node generate-report.js"
+  },
+  "dependencies": {
+    "webdriverio": "^8.32.0",
+    "xlsx": "^0.18.5"
+  }
+}

@@ -1,0 +1,40 @@
+{
+    "metrics": {
+        "accuracy": 0.7333333333333333,
+        "precision": 0.782608695652174,
+        "recall": 0.6835443037974683,
+        "f1_score": 0.7297297297297297,
+        "confusion_matrix": [
+            [
+                112,
+                30
+            ],
+            [
+                50,
+                108
+            ]
+        ],
+        "baseline_accuracy": 0.7
+    },
+    "feature_importances": {
+        "age": 0.0888881008511842,
+        "gender": 0.01068394789032145,
+        "height": 0.05578145912359489,
+        "weight": 0.0943032311487967,
+        "bmi": 0.12361578746774038,
+        "systolic_bp": 0.04862933595000173,
+        "diastolic_bp": 0.04457045867617672,
+        "blood_sugar": 0.38110966588192585,
+        "heart_rate": 0.053540784106571565,
+        "smoking_status": 0.010089795156280898,
+        "exercise_frequency": 0.01789636753952518,
+        "symptom_headache": 0.007067391614560224,
+        "symptom_fever": 0.010560624767805626,
+        "symptom_fatigue": 0.006994542921879225,
+        "symptom_nausea": 0.00644119690846381,
+        "symptom_shortness_of_breath": 0.005620182951201941,
+        "symptom_dizziness": 0.004949517582886244,
+        "symptom_chest_pain": 0.005871729355287113,
+        "symptom_frequent_urination": 0.023385880105796397
+    }
+}

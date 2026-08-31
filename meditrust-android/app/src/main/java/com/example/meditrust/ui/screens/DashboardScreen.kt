@@ -1,0 +1,832 @@
+package com.example.meditrust.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
+import com.example.meditrust.model.PredictionResults
+import com.example.meditrust.navigation.Screen
+import com.example.meditrust.ui.components.MediTrustHeader
+import com.example.meditrust.ui.theme.*
+import com.example.meditrust.viewmodel.AuthViewModel
+import com.example.meditrust.viewmodel.HealthViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(
+    navController: NavController,
+    authViewModel: AuthViewModel,
+    healthViewModel: HealthViewModel
+) {
+    val loggedInUser = authViewModel.loggedInUser.collectAsState().value
+    val assessmentData = healthViewModel.assessmentData.collectAsState().value
+    val predictionResults = healthViewModel.predictionResults.collectAsState().value
+    val predictionHistory = healthViewModel.predictionHistory.collectAsState().value
+
+    // Calculate metrics
+    val avgRisk = if (predictionResults != null) {
+        (predictionResults.diabetes.riskPercentage +
+         predictionResults.hypertension.riskPercentage +
+         predictionResults.heartDisease.riskPercentage) / 3
+    } else {
+        null
+    }
+
+    val healthScore = if (avgRisk != null) 100 - avgRisk else null
+
+    val highRisks = if (predictionResults != null) {
+        var count = 0
+        if (predictionResults.diabetes.riskLevel == "High") count++
+        if (predictionResults.hypertension.riskLevel == "High") count++
+        if (predictionResults.heartDisease.riskLevel == "High") count++
+        count
+    } else {
+        null
+    }
+
+    val scrollState = rememberScrollState()
+
+    Scaffold(
+        topBar = {
+            MediTrustHeader(
+                navController = navController,
+                authViewModel = authViewModel,
+                healthViewModel = healthViewModel
+            )
+        },
+        bottomBar = {
+            BottomNavigation(navController = navController, activeRoute = Screen.Dashboard.route)
+        },
+        containerColor = BackgroundLight
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(scrollState)
+        ) {
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Greeting
+            Text(
+                text = "Welcome back, ${loggedInUser?.name ?: "User"}!",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = DarkNavy
+            )
+            Text(
+                text = "Here is your health overview based on your latest data.",
+                fontSize = 13.sp,
+                color = SlateMedium,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Quick Access Grid Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        QuickActionGridItem(
+                            title = "AI Assistant",
+                            icon = Icons.Default.Chat,
+                            iconColor = MedicalTeal,
+                            iconBg = MedicalTealLight,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            navController.navigate(Screen.AIHealthAssistant.route)
+                        }
+                        QuickActionGridItem(
+                            title = "Reminders",
+                            icon = Icons.Default.Alarm,
+                            iconColor = PrimaryBlue,
+                            iconBg = PrimaryBlueLight,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            navController.navigate(Screen.HealthReminders.route)
+                        }
+                        QuickActionGridItem(
+                            title = "Emergency",
+                            icon = Icons.Default.Warning,
+                            iconColor = RoseAlert,
+                            iconBg = RoseAlertBg,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            navController.navigate(Screen.EmergencySupport.route)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        QuickActionGridItem(
+                            title = "History",
+                            icon = Icons.Default.History,
+                            iconColor = AmberAlert,
+                            iconBg = AmberAlertBg,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            navController.navigate(Screen.HealthHistory.route)
+                        }
+                        QuickActionGridItem(
+                            title = "Feedback",
+                            icon = Icons.Default.Feedback,
+                            iconColor = Color(0xFF8B5CF6), // Purple
+                            iconBg = Color(0xFFF5F3FF),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            navController.navigate(Screen.Feedback.route)
+                        }
+                        QuickActionGridItem(
+                            title = "Profile",
+                            icon = Icons.Default.Person,
+                            iconColor = SlateMedium,
+                            iconBg = SlateLight,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            navController.navigate(Screen.Profile.route)
+                        }
+                    }
+                }
+            }
+
+            // Check if user needs to complete assessment
+            if (assessmentData == null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MedicalTealLight),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .background(Color.White, shape = RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(modifier = Modifier.size(48.dp)) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Assignment,
+                                    contentDescription = null,
+                                    tint = PrimaryBlue,
+                                    modifier = Modifier.size(38.dp).align(Alignment.TopStart)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.Favorite,
+                                    contentDescription = null,
+                                    tint = Color(0xFFF43F5E),
+                                    modifier = Modifier.size(18.dp).align(Alignment.BottomEnd)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "No Health Data Available",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = MedicalTealDark
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Please complete a health assessment to receive risk analyses, trends and personalized insights.",
+                                fontSize = 12.sp,
+                                color = DarkNavy.copy(alpha = 0.8f)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = { navController.navigate(Screen.HealthAssessment.route) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text("Take Health Assessment", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Metrics Cards Layout (2x2 Grid)
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    MetricCard(
+                        title = "Overall Health Score",
+                        value = if (healthScore != null) "$healthScore" else "No data",
+                        subvalue = if (healthScore != null) "/100" else "",
+                        icon = Icons.Default.Favorite,
+                        iconColor = MedicalTeal,
+                        iconBg = MedicalTealLight,
+                        footer = {
+                            if (healthScore != null) {
+                                val status = getHealthStatus(healthScore)
+                                StatusBadge(status.label, status.colorBg, status.colorBorder, status.colorText)
+                            }
+                        }
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    MetricCard(
+                        title = "Heart Rate Avg",
+                        value = if (assessmentData != null) "${assessmentData.heartRate}" else "No data",
+                        subvalue = if (assessmentData != null) " bpm" else "",
+                        icon = Icons.Default.FavoriteBorder,
+                        iconColor = Color(0xFFF43F5E),
+                        iconBg = Color(0xFFFFE4E6),
+                        footer = {
+                            if (assessmentData != null) {
+                                Text("Resting heart rate", fontSize = 11.sp, color = SlateMedium, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    MetricCard(
+                        title = "Risk Alerts",
+                        value = if (highRisks != null) "$highRisks" else "No data",
+                        subvalue = "",
+                        icon = Icons.Default.Warning,
+                        iconColor = AmberAlert,
+                        iconBg = AmberAlertBg,
+                        footer = {
+                            if (highRisks != null) {
+                                if (highRisks > 0) {
+                                    StatusBadge("Action Required", RoseAlertBg, RoseAlertBorder, RoseAlert)
+                                } else {
+                                    StatusBadge("Vitals Stable", Color(0xFFF1F5F9), SlateLight, SlateMedium)
+                                }
+                            }
+                        }
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    MetricCard(
+                        title = "Activity Level",
+                        value = if (assessmentData != null) assessmentData.exerciseFrequency else "No data",
+                        subvalue = "",
+                        icon = Icons.Default.TrendingUp,
+                        iconColor = PrimaryBlue,
+                        iconBg = PrimaryBlueLight,
+                        footer = {
+                            if (assessmentData != null) {
+                                Text("Exercise frequency", fontSize = 11.sp, color = SlateMedium, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Trend Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Health Score Trend",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = DarkNavy
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                     if (predictionHistory.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .background(Color(0xFFF8FAFC), shape = RoundedCornerShape(12.dp))
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ShowChart,
+                                contentDescription = "Trend",
+                                tint = SlateMedium,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "No health assessment data yet.",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkNavy,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else {
+                        // Custom ECG-like trend line
+                        // Sort chronologically (oldest first)
+                        val historyScores = predictionHistory.reversed().map { p ->
+                            val avg = (p.diabetes.riskPercentage + p.hypertension.riskPercentage + p.heartDisease.riskPercentage) / 3
+                            100 - avg
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .background(Color(0xFFF8FAFC), shape = RoundedCornerShape(12.dp))
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp)) {
+                                val w = size.width
+                                val h = size.height
+
+                                // Setup Android paints for drawing labels
+                                val textPaint = android.graphics.Paint().apply {
+                                    color = android.graphics.Color.parseColor("#0F172A") // DarkNavy
+                                    textSize = 10.dp.toPx()
+                                    textAlign = Paint.Align.CENTER
+                                    typeface = Typeface.DEFAULT_BOLD
+                                }
+
+                                val datePaint = android.graphics.Paint().apply {
+                                    color = android.graphics.Color.parseColor("#64748B") // SlateMedium
+                                    textSize = 9.dp.toPx()
+                                    textAlign = Paint.Align.CENTER
+                                }
+
+                                val topPadding = 12.dp.toPx()
+                                val bottomPadding = 20.dp.toPx()
+                                val usableHeight = h - topPadding - bottomPadding
+
+                                if (historyScores.size == 1) {
+                                    val score = historyScores[0]
+                                    val date = predictionHistory[0].dateGenerated ?: ""
+                                    val px = w / 2
+                                    val py = topPadding + usableHeight / 2
+
+                                    // Draw single point
+                                    drawCircle(
+                                        color = MedicalTeal,
+                                        radius = 6.dp.toPx(),
+                                        center = Offset(px, py)
+                                    )
+
+                                    // Draw score above dot
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        "$score/100",
+                                        px,
+                                        py - 10.dp.toPx(),
+                                        textPaint
+                                    )
+
+                                    // Draw date below dot on the X axis
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        date,
+                                        px,
+                                        h - 2.dp.toPx(),
+                                        datePaint
+                                    )
+                                } else {
+                                    val pointsCount = historyScores.size
+                                    val startX = 24.dp.toPx()
+                                    val endX = w - 24.dp.toPx()
+                                    val dx = (endX - startX) / (pointsCount - 1)
+                                    val path = Path()
+                                    
+                                    // First build path for line chart
+                                    historyScores.forEachIndexed { index, score ->
+                                        val py = topPadding + usableHeight - ((score / 100f) * usableHeight)
+                                        val px = startX + index * dx
+                                        if (index == 0) {
+                                            path.moveTo(px, py)
+                                        } else {
+                                            path.lineTo(px, py)
+                                        }
+                                    }
+
+                                    // Draw connecting line
+                                    drawPath(
+                                        path = path,
+                                        color = MedicalTeal,
+                                        style = Stroke(width = 3.dp.toPx())
+                                    )
+
+                                    // Draw circles and text labels
+                                    predictionHistory.reversed().forEachIndexed { index, p ->
+                                        val score = historyScores[index]
+                                        val date = p.dateGenerated ?: ""
+                                        val py = topPadding + usableHeight - ((score / 100f) * usableHeight)
+                                        val px = startX + index * dx
+
+                                        drawCircle(
+                                            color = MedicalTeal,
+                                            radius = 4.dp.toPx(),
+                                            center = Offset(px, py)
+                                        )
+
+                                        // Draw score value above dot
+                                        drawContext.canvas.nativeCanvas.drawText(
+                                            score.toString(),
+                                            px,
+                                            py - 8.dp.toPx(),
+                                            textPaint
+                                        )
+
+                                        // Draw date label at bottom
+                                        drawContext.canvas.nativeCanvas.drawText(
+                                            date,
+                                            px,
+                                            h - 2.dp.toPx(),
+                                            datePaint
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (predictionHistory.size == 1) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Complete another assessment in the future to start tracking your health score trend over time.",
+                                fontSize = 12.sp,
+                                color = MedicalTeal,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // AI Insights
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Recent AI Insights",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = DarkNavy
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (predictionResults == null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Insights",
+                                tint = SlateMedium,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "No recent insights",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkNavy,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Complete an assessment to get personalized AI feedback.",
+                                fontSize = 11.sp,
+                                color = SlateMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    } else {
+                        InsightItem("Cardiovascular Health", predictionResults.heartDisease.primaryInsight, Color(0xFFF43F5E), Color(0xFFFFE4E6))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        InsightItem("Metabolic Status", predictionResults.diabetes.primaryInsight, AmberAlert, AmberAlertBg)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        InsightItem("Blood Pressure Analysis", predictionResults.hypertension.primaryInsight, MedicalTeal, MedicalTealLight)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MetricCard(
+    title: String,
+    value: String,
+    subvalue: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconColor: Color,
+    iconBg: Color,
+    footer: @Composable () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
+                    Text(
+                        text = title,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = value,
+                            fontSize = if (value.length > 8) 18.sp else 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = DarkNavy,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (subvalue.isNotEmpty()) {
+                            Text(
+                                text = subvalue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateMedium,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        }
+                    }
+                }
+                
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = iconBg,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = title,
+                            tint = iconColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            
+            Box(modifier = Modifier.fillMaxWidth()) {
+                footer()
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusBadge(
+    text: String,
+    colorBg: Color,
+    colorBorder: Color,
+    colorText: Color
+) {
+    Surface(
+        color = colorBg,
+        border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(colorBorder)),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = text,
+            color = colorText,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+fun InsightItem(
+    title: String,
+    desc: String,
+    iconColor: Color,
+    iconBg: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFFF8FAFC), shape = RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = iconBg,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = "info",
+                    tint = iconColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = DarkNavy
+            )
+            Text(
+                text = desc,
+                fontSize = 11.sp,
+                color = SlateMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun BottomNavigation(
+    navController: NavController,
+    activeRoute: String
+) {
+    NavigationBar(
+        containerColor = Color.White,
+        tonalElevation = 8.dp
+    ) {
+        NavigationBarItem(
+            selected = activeRoute == Screen.Dashboard.route,
+            onClick = {
+                if (activeRoute != Screen.Dashboard.route) {
+                    navController.navigate(Screen.Dashboard.route) {
+                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                    }
+                }
+            },
+            icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
+            label = { Text("Dashboard", fontSize = 10.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MedicalTeal,
+                selectedTextColor = MedicalTeal,
+                unselectedIconColor = SlateMedium,
+                unselectedTextColor = SlateMedium,
+                indicatorColor = MedicalTealLight
+            )
+        )
+        NavigationBarItem(
+            selected = activeRoute == Screen.HealthAssessment.route,
+            onClick = {
+                if (activeRoute != Screen.HealthAssessment.route) {
+                    navController.navigate(Screen.HealthAssessment.route)
+                }
+            },
+            icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Health Check") },
+            label = { Text("Health Check", fontSize = 10.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MedicalTeal,
+                selectedTextColor = MedicalTeal,
+                unselectedIconColor = SlateMedium,
+                unselectedTextColor = SlateMedium,
+                indicatorColor = MedicalTealLight
+            )
+        )
+        NavigationBarItem(
+            selected = activeRoute == Screen.Reports.route,
+            onClick = {
+                if (activeRoute != Screen.Reports.route) {
+                    navController.navigate(Screen.Reports.route)
+                }
+            },
+            icon = { Icon(Icons.Default.Assessment, contentDescription = "Reports") },
+            label = { Text("Reports", fontSize = 10.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MedicalTeal,
+                selectedTextColor = MedicalTeal,
+                unselectedIconColor = SlateMedium,
+                unselectedTextColor = SlateMedium,
+                indicatorColor = MedicalTealLight
+            )
+        )
+    }
+}
+
+data class HealthStatus(
+    val label: String,
+    val colorBg: Color,
+    val colorBorder: Color,
+    val colorText: Color
+)
+
+fun getHealthStatus(score: Int): HealthStatus {
+    return when {
+        score >= 90 -> HealthStatus("Excellent", MedicalTealLight, MedicalTeal, MedicalTealDark)
+        score >= 80 -> HealthStatus("Good", EmeraldAlertBg, EmeraldAlertBorder, EmeraldAlert)
+        score >= 70 -> HealthStatus("Fair", AmberAlertBg, AmberAlertBorder, AmberAlert)
+        else -> HealthStatus("Needs Attention", RoseAlertBg, RoseAlertBorder, RoseAlert)
+    }
+}
+
+@Composable
+fun QuickActionGridItem(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconColor: Color,
+    iconBg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clickable { onClick() }
+            .padding(vertical = 6.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = iconBg,
+            modifier = Modifier.size(44.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = title,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = DarkNavy,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

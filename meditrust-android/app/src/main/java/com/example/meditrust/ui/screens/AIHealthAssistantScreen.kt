@@ -1,0 +1,391 @@
+package com.example.meditrust.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
+import com.example.meditrust.model.PredictionResults
+import com.example.meditrust.ui.theme.*
+import com.example.meditrust.viewmodel.HealthViewModel
+import kotlinx.coroutines.launch
+import java.util.Locale
+import androidx.compose.ui.text.style.TextOverflow
+
+data class ChatMessage(
+    val sender: String, // "user" or "ai"
+    val content: String,
+    val isEmergency: Boolean = false
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AIHealthAssistantScreen(
+    navController: NavController,
+    healthViewModel: HealthViewModel
+) {
+    val predictionResults = healthViewModel.predictionResults.collectAsState().value
+    val assessmentData = healthViewModel.assessmentData.collectAsState().value
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    var textInput by remember { mutableStateOf("") }
+    val messages = remember {
+        mutableStateListOf(
+            ChatMessage(
+                sender = "ai",
+                content = "Hello! I am your MediTrust AI Health Assistant. I analyze your completed health assessments and risk predictions to explain parameters, risk percentages, and lifestyle adjustments. How can I help you today?"
+            )
+        )
+    }
+
+    val suggestQuestions = remember(predictionResults, assessmentData) {
+        val list = mutableListOf<String>()
+        if (predictionResults != null) {
+            list.add("Explain my overall prediction results")
+            list.add("Why is my diabetes risk ${predictionResults.diabetes.riskLevel.lowercase()}?")
+            list.add("What does my heart disease risk mean?")
+            list.add("How can I reduce my blood pressure risk?")
+        } else {
+            list.add("What do my health assessment results mean?")
+        }
+        list.add("What are signs of a medical emergency?")
+        list
+    }
+
+    fun handleSend(question: String) {
+        if (question.isBlank()) return
+        messages.add(ChatMessage(sender = "user", content = question))
+        
+        // Process AI Answer
+        val answer = processQuestion(question, predictionResults, assessmentData)
+        messages.add(answer)
+
+        textInput = ""
+        scope.launch {
+            if (messages.isNotEmpty()) {
+                listState.animateScrollToItem(messages.size - 1)
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "AI Health Assistant",
+                        fontWeight = FontWeight.Bold,
+                        color = DarkNavy
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = "Back",
+                            tint = DarkNavy
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
+            )
+        },
+        containerColor = BackgroundLight
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Medical Disclaimer Banner
+            Card(
+                colors = CardDefaults.cardColors(containerColor = AmberAlertBg),
+                shape = RoundedCornerShape(0.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Disclaimer",
+                        tint = AmberAlert,
+                        modifier = Modifier.size(18.dp).padding(top = 1.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Disclaimer: This AI Health Assistant provides informational guidance only and is not a substitute for professional medical advice. Seek immediate medical care for emergencies.",
+                        fontSize = 11.sp,
+                        color = DarkNavy.copy(alpha = 0.9f),
+                        style = LocalTextStyle.current.copy(lineHeight = 14.sp),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Message Bubble list
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(messages) { msg ->
+                    ChatBubble(message = msg)
+                }
+            }
+
+            // Suggestion Chips list
+            if (suggestQuestions.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(vertical = 8.dp, horizontal = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        suggestQuestions.take(2).forEach { q ->
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MedicalTealLight,
+                                modifier = Modifier
+                                    .clickable { handleSend(q) }
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = q,
+                                    color = MedicalTealDark,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Input Section
+            Surface(
+                tonalElevation = 8.dp,
+                color = Color.White,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .navigationBarsPadding(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = textInput,
+                        onValueChange = { textInput = it },
+                        placeholder = { Text("Ask a health question...", fontSize = 13.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = DarkNavy,
+                            unfocusedTextColor = DarkNavy,
+                            cursorColor = MedicalTeal,
+                            focusedBorderColor = MedicalTeal,
+                            unfocusedBorderColor = SlateLight
+                        ),
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 3
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = { handleSend(textInput) },
+                        enabled = textInput.isNotBlank(),
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = MedicalTeal,
+                            disabledContainerColor = SlateLight
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChatBubble(message: ChatMessage) {
+    val isUser = message.sender == "user"
+    val bubbleColor = if (isUser) MedicalTeal else if (message.isEmergency) RoseAlertBg else Color.White
+    val textColor = if (isUser) Color.White else DarkNavy
+    val align = if (isUser) Alignment.End else Alignment.Start
+    val shape = if (isUser) {
+        RoundedCornerShape(16.dp, 16.dp, 0.dp, 16.dp)
+    } else {
+        RoundedCornerShape(16.dp, 16.dp, 16.dp, 0.dp)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = align
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = bubbleColor),
+            shape = shape,
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.widthIn(max = 290.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                if (message.isEmergency) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Emergency Alert",
+                            tint = RoseAlert,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "EMERGENCY ALERT",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = RoseAlert
+                        )
+                    }
+                }
+                Text(
+                    text = message.content,
+                    color = textColor,
+                    fontSize = 13.sp,
+                    style = LocalTextStyle.current.copy(lineHeight = 18.sp)
+                )
+            }
+        }
+    }
+}
+
+fun processQuestion(
+    query: String,
+    results: PredictionResults?,
+    assessment: com.example.meditrust.model.AssessmentData?
+): ChatMessage {
+    val q = query.lowercase(Locale.US)
+
+    // 1. Emergency symptoms check
+    val emergencyKeywords = listOf(
+        "chest pain", "shortness of breath", "dizziness", "heart attack", "stroke", 
+        "paralysis", "bleeding", "unconscious", "cannot breathe", "fainting", 
+        "seizure", "numbness", "severe pain"
+    )
+    if (emergencyKeywords.any { q.contains(it) }) {
+        return ChatMessage(
+            sender = "ai",
+            content = "CRITICAL WARNING: The symptoms you described (such as chest pain, shortness of breath, dizziness) can be signs of a life-threatening medical emergency. Do NOT wait. Please dial emergency support (112 or local dispatch) immediately or go to the nearest emergency facility.",
+            isEmergency = true
+        )
+    }
+
+    // 2. No prediction results check
+    if (results == null || assessment == null) {
+        return ChatMessage(
+            sender = "ai",
+            content = "I don't have your health assessment or prediction data yet. Please go to the 'Health Check' tab and submit your vitals (blood pressure, sugar, symptoms) so I can explain your risks and offer tailored lifestyle guidance."
+        )
+    }
+
+    // 3. Explain Diabetes Risk
+    if (q.contains("diabetes") || q.contains("sugar") || q.contains("glucose")) {
+        val diabetes = results.diabetes
+        val text = "Your Diabetes Risk is evaluated at ${diabetes.riskPercentage}% (${diabetes.riskLevel} Risk).\n\n" +
+                "Why? ${diabetes.primaryInsight}\n\n" +
+                "Key Factors:\n" +
+                "- Fasting Blood Sugar: Influences risk by ${diabetes.contributingFactors.find { it.name.contains("Sugar") }?.weight ?: 0} weight points.\n" +
+                "- BMI (Body Mass Index): Calculated from your weight and height. Currently has ${diabetes.contributingFactors.find { it.name.contains("BMI") }?.weight ?: 0} weight points.\n" +
+                "- Exercise frequency: Modifies your score by ${diabetes.contributingFactors.find { it.name.contains("Activity") }?.weight ?: 0} points.\n\n" +
+                "Recommendations: Increase physical activity (e.g. daily walking), reduce carbohydrates and refined sugar intake, and monitor glucose levels regularly."
+        return ChatMessage(sender = "ai", content = text)
+    }
+
+    // 4. Explain Heart Disease Risk
+    if (q.contains("heart") || q.contains("cardio") || q.contains("coronary")) {
+        val heart = results.heartDisease
+        val text = "Your Heart Disease Risk is evaluated at ${heart.riskPercentage}% (${heart.riskLevel} Risk).\n\n" +
+                "Primary Insight: ${heart.primaryInsight}\n\n" +
+                "Major Factors:\n" +
+                "- Systolic Blood Pressure has a strong clinical weight of ${heart.contributingFactors.find { it.name.contains("Pressure") }?.weight ?: 0} points.\n" +
+                "- Active symptoms like shortness of breath add ${heart.contributingFactors.find { it.name.contains("Symptoms") }?.weight ?: 0} points.\n" +
+                "- Smoking status adds ${heart.contributingFactors.find { it.name.contains("Smoking") }?.weight ?: 0} weight points.\n\n" +
+                "Recommendations: Cardio physical exercise (150 mins/week), maintain a low-sodium diet, avoid active or passive smoking, and keep blood pressure within normal ranges (<120/80 mmHg)."
+        return ChatMessage(sender = "ai", content = text)
+    }
+
+    // 5. Explain Hypertension / Blood Pressure Risk
+    if (q.contains("pressure") || q.contains("hypertension") || q.contains("bp")) {
+        val htn = results.hypertension
+        val text = "Your Hypertension Risk is evaluated at ${htn.riskPercentage}% (${htn.riskLevel} Risk).\n\n" +
+                "Primary Insight: ${htn.primaryInsight}\n\n" +
+                "Major Factors:\n" +
+                "- Blood Pressure reading of ${assessment.bloodPressure} mmHg contributes ${htn.contributingFactors.find { it.name.contains("Pressure") }?.weight ?: 0} weight points.\n" +
+                "- Age contributes ${htn.contributingFactors.find { it.name.contains("Age") }?.weight ?: 0} points.\n" +
+                "- Smoking contributes ${htn.contributingFactors.find { it.name.contains("Smoking") }?.weight ?: 0} points.\n\n" +
+                "Recommendations: Limit sodium intake (under 2,000 mg daily), manage emotional stress, limit alcohol, and maintain a healthy weight."
+        return ChatMessage(sender = "ai", content = text)
+    }
+
+    // 6. Explain assessment results general
+    if (q.contains("assessment") || q.contains("results") || q.contains("overall") || q.contains("prediction")) {
+        val avgRisk = (results.diabetes.riskPercentage + results.hypertension.riskPercentage + results.heartDisease.riskPercentage) / 3
+        val healthScore = 100 - avgRisk
+        val text = "Based on your clinical assessment values:\n" +
+                "- Age: ${assessment.age} years\n" +
+                "- Gender: ${assessment.gender}\n" +
+                "- Vitals: BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, Pulse ${assessment.heartRate} bpm\n" +
+                "- Lifestyle: Smoking is ${assessment.smokingStatus}, Exercise is ${assessment.exerciseFrequency}\n\n" +
+                "AI Predictions:\n" +
+                "- Diabetes Risk: ${results.diabetes.riskPercentage}% (${results.diabetes.riskLevel})\n" +
+                "- Hypertension Risk: ${results.hypertension.riskPercentage}% (${results.hypertension.riskLevel})\n" +
+                "- Heart Disease Risk: ${results.heartDisease.riskPercentage}% (${results.heartDisease.riskLevel})\n\n" +
+                "Overall Health Index: $healthScore/100. Let me know if you would like me to detail any of these specific risk profiles!"
+        return ChatMessage(sender = "ai", content = text)
+    }
+
+    // 7. General answer
+    val genericContent = "I can explain details regarding the following. Please select one of these topics or type a question:\n" +
+            "1. 'Diabetes risk' or 'blood sugar influence'\n" +
+            "2. 'Heart disease risk' or 'cardiovascular factors'\n" +
+            "3. 'Hypertension risk' or 'blood pressure details'\n" +
+            "4. 'Overall health assessment summary'\n\n" +
+            "If you are currently experiencing chest pressure, severe dizziness, or breathing issues, please go to the emergency room immediately."
+    return ChatMessage(sender = "ai", content = genericContent)
+}

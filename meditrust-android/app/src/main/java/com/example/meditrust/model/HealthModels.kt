@@ -1,0 +1,272 @@
+package com.example.meditrust.model
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class UserProfile(
+    val name: String,
+    val email: String,
+    val mobile: String,
+    val passwordHash: String
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("name", name)
+            put("email", email)
+            put("mobile", mobile)
+            put("passwordHash", passwordHash)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): UserProfile {
+            return UserProfile(
+                name = json.optString("name", ""),
+                email = json.optString("email", ""),
+                mobile = json.optString("mobile", ""),
+                passwordHash = json.optString("passwordHash", "")
+            )
+        }
+    }
+}
+
+data class AssessmentData(
+    val age: String,
+    val gender: String,
+    val height: String,
+    val weight: String,
+    val bloodPressure: String,
+    val bloodSugar: String,
+    val heartRate: String,
+    val smokingStatus: String,
+    val exerciseFrequency: String,
+    val symptoms: List<String>
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("age", age)
+            put("gender", gender)
+            put("height", height)
+            put("weight", weight)
+            put("bloodPressure", bloodPressure)
+            put("bloodSugar", bloodSugar)
+            put("heartRate", heartRate)
+            put("smokingStatus", smokingStatus)
+            put("exerciseFrequency", exerciseFrequency)
+            put("symptoms", JSONArray(symptoms))
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): AssessmentData {
+            val symptomsJson = json.optJSONArray("symptoms")
+            val symptomsList = mutableListOf<String>()
+            if (symptomsJson != null) {
+                for (i in 0 until symptomsJson.length()) {
+                    symptomsList.add(symptomsJson.getString(i))
+                }
+            }
+            return AssessmentData(
+                age = json.optString("age", ""),
+                gender = json.optString("gender", ""),
+                height = json.optString("height", ""),
+                weight = json.optString("weight", ""),
+                bloodPressure = json.optString("bloodPressure", ""),
+                bloodSugar = json.optString("bloodSugar", ""),
+                heartRate = json.optString("heartRate", ""),
+                smokingStatus = json.optString("smokingStatus", "Never"),
+                exerciseFrequency = json.optString("exerciseFrequency", "Weekly"),
+                symptoms = symptomsList
+            )
+        }
+    }
+}
+
+data class ContributingFactor(
+    val name: String,
+    val weight: Int,
+    val color: String,
+    val description: String
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("name", name)
+            put("weight", weight)
+            put("color", color)
+            put("description", description)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): ContributingFactor {
+            return ContributingFactor(
+                name = json.optString("name", ""),
+                weight = json.optInt("weight", 0),
+                color = json.optString("color", "#000000"),
+                description = json.optString("description", "")
+            )
+        }
+    }
+}
+
+data class RiskPrediction(
+    val riskPercentage: Int,
+    val riskLevel: String,
+    val confidenceScore: Int,
+    val primaryInsight: String,
+    val contributingFactors: List<ContributingFactor>
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("riskPercentage", riskPercentage)
+            put("riskLevel", riskLevel)
+            put("confidenceScore", confidenceScore)
+            put("primaryInsight", primaryInsight)
+            val factorsArray = JSONArray()
+            contributingFactors.forEach { factorsArray.put(it.toJsonObject()) }
+            put("contributingFactors", factorsArray)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): RiskPrediction {
+            val factorsJson = json.optJSONArray("contributingFactors")
+            val factorsList = mutableListOf<ContributingFactor>()
+            if (factorsJson != null) {
+                for (i in 0 until factorsJson.length()) {
+                    factorsList.add(ContributingFactor.fromJsonObject(factorsJson.getJSONObject(i)))
+                }
+            }
+            return RiskPrediction(
+                riskPercentage = json.optInt("riskPercentage", 0),
+                riskLevel = json.optString("riskLevel", "Low"),
+                confidenceScore = json.optInt("confidenceScore", 0),
+                primaryInsight = json.optString("primaryInsight", ""),
+                contributingFactors = factorsList
+            )
+        }
+    }
+}
+
+data class PredictionResults(
+    val diabetes: RiskPrediction,
+    val hypertension: RiskPrediction,
+    val heartDisease: RiskPrediction,
+    val dateGenerated: String
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("diabetes", diabetes.toJsonObject())
+            put("hypertension", hypertension.toJsonObject())
+            put("heartDisease", heartDisease.toJsonObject())
+            put("dateGenerated", dateGenerated)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): PredictionResults {
+            return PredictionResults(
+                diabetes = RiskPrediction.fromJsonObject(json.getJSONObject("diabetes")),
+                hypertension = RiskPrediction.fromJsonObject(json.getJSONObject("hypertension")),
+                heartDisease = RiskPrediction.fromJsonObject(json.getJSONObject("heartDisease")),
+                dateGenerated = json.optString("dateGenerated", "")
+            )
+        }
+    }
+}
+
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val message: String,
+    val timestamp: String,
+    val isRead: Boolean,
+    val type: String
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("id", id)
+            put("title", title)
+            put("message", message)
+            put("timestamp", timestamp)
+            put("isRead", isRead)
+            put("type", type)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): NotificationItem {
+            return NotificationItem(
+                id = json.optString("id", ""),
+                title = json.optString("title", ""),
+                message = json.optString("message", ""),
+                timestamp = json.optString("timestamp", ""),
+                isRead = json.optBoolean("isRead", false),
+                type = json.optString("type", "")
+            )
+        }
+    }
+}
+
+data class ReminderItem(
+    val id: String,
+    val title: String,
+    val hour: Int,
+    val minute: Int,
+    val isEnabled: Boolean
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("id", id)
+            put("title", title)
+            put("hour", hour)
+            put("minute", minute)
+            put("isEnabled", isEnabled)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): ReminderItem {
+            return ReminderItem(
+                id = json.optString("id", ""),
+                title = json.optString("title", ""),
+                hour = json.optInt("hour", 0),
+                minute = json.optInt("minute", 0),
+                isEnabled = json.optBoolean("isEnabled", true)
+            )
+        }
+    }
+}
+
+data class FeedbackItem(
+    val id: String,
+    val rating: Int,
+    val category: String,
+    val message: String,
+    val timestamp: String,
+    val email: String
+) {
+    fun toJsonObject(): JSONObject {
+        return JSONObject().apply {
+            put("id", id)
+            put("rating", rating)
+            put("category", category)
+            put("message", message)
+            put("timestamp", timestamp)
+            put("email", email)
+        }
+    }
+
+    companion object {
+        fun fromJsonObject(json: JSONObject): FeedbackItem {
+            return FeedbackItem(
+                id = json.optString("id", ""),
+                rating = json.optInt("rating", 5),
+                category = json.optString("category", "Other"),
+                message = json.optString("message", ""),
+                timestamp = json.optString("timestamp", ""),
+                email = json.optString("email", "")
+            )
+        }
+    }
+}

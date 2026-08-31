@@ -1,0 +1,214 @@
+package com.example.meditrust.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.example.meditrust.model.AssessmentData
+import com.example.meditrust.model.PredictionResults
+import com.example.meditrust.model.UserProfile
+import com.example.meditrust.model.NotificationItem
+import com.example.meditrust.model.ReminderItem
+import com.example.meditrust.model.FeedbackItem
+import org.json.JSONArray
+import org.json.JSONObject
+
+class SharedPreferencesManager(context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("meditrust_prefs", Context.MODE_PRIVATE)
+
+    companion object {
+        private const val KEY_REGISTERED_USERS = "medi_registered_users"
+        private const val KEY_CURRENT_USER_EMAIL = "medi_current_user_email"
+        private const val PREFIX_ASSESSMENT = "assessment_"
+        private const val PREFIX_PREDICTION = "prediction_"
+        private const val PREFIX_HISTORY = "history_"
+        private const val PREFIX_NOTIFICATIONS = "notifications_"
+        private const val PREFIX_REMINDERS = "reminders_"
+        private const val PREFIX_FEEDBACK = "feedback_"
+    }
+
+    // --- User Registry Operations ---
+
+    fun getRegisteredUsers(): List<UserProfile> {
+        val jsonStr = prefs.getString(KEY_REGISTERED_USERS, "[]") ?: "[]"
+        val list = mutableListOf<UserProfile>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                list.add(UserProfile.fromJsonObject(arr.getJSONObject(i)))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun saveRegisteredUsers(users: List<UserProfile>) {
+        try {
+            val arr = JSONArray()
+            users.forEach { arr.put(it.toJsonObject()) }
+            prefs.edit().putString(KEY_REGISTERED_USERS, arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    // --- Active Session Operations ---
+
+    fun getLoggedInUserEmail(): String? {
+        return prefs.getString(KEY_CURRENT_USER_EMAIL, null)
+    }
+
+    fun setLoggedInUserEmail(email: String?) {
+        prefs.edit().putString(KEY_CURRENT_USER_EMAIL, email).apply()
+    }
+
+    fun getLoggedInUser(): UserProfile? {
+        val email = getLoggedInUserEmail() ?: return null
+        return getRegisteredUsers().find { it.email.lowercase() == email.lowercase() || it.mobile == email }
+    }
+
+    // --- Scoped User Health Data Operations ---
+
+    private fun getUserScopedKey(prefix: String): String? {
+        val userEmail = getLoggedInUserEmail() ?: return null
+        // Scoped key using email to cleanly isolate User A from User B
+        return "$prefix${userEmail.lowercase().replace("@", "_").replace(".", "_")}"
+    }
+
+    fun getAssessmentData(): AssessmentData? {
+        val key = getUserScopedKey(PREFIX_ASSESSMENT) ?: return null
+        val jsonStr = prefs.getString(key, null) ?: return null
+        return try {
+            AssessmentData.fromJsonObject(JSONObject(jsonStr))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun saveAssessmentData(data: AssessmentData) {
+        val key = getUserScopedKey(PREFIX_ASSESSMENT) ?: return
+        prefs.edit().putString(key, data.toJsonObject().toString()).apply()
+    }
+
+    fun getPredictionResults(): PredictionResults? {
+        val key = getUserScopedKey(PREFIX_PREDICTION) ?: return null
+        val jsonStr = prefs.getString(key, null) ?: return null
+        return try {
+            PredictionResults.fromJsonObject(JSONObject(jsonStr))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun savePredictionResults(results: PredictionResults) {
+        val key = getUserScopedKey(PREFIX_PREDICTION) ?: return
+        prefs.edit().putString(key, results.toJsonObject().toString()).apply()
+    }
+
+    fun getPredictionHistory(): List<PredictionResults> {
+        val key = getUserScopedKey(PREFIX_HISTORY) ?: return emptyList()
+        val jsonStr = prefs.getString(key, "[]") ?: "[]"
+        val list = mutableListOf<PredictionResults>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                list.add(PredictionResults.fromJsonObject(arr.getJSONObject(i)))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun savePredictionHistory(history: List<PredictionResults>) {
+        val key = getUserScopedKey(PREFIX_HISTORY) ?: return
+        try {
+            val arr = JSONArray()
+            history.forEach { arr.put(it.toJsonObject()) }
+            prefs.edit().putString(key, arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getNotifications(): List<NotificationItem> {
+        val key = getUserScopedKey(PREFIX_NOTIFICATIONS) ?: return emptyList()
+        val jsonStr = prefs.getString(key, "[]") ?: "[]"
+        val list = mutableListOf<NotificationItem>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                list.add(NotificationItem.fromJsonObject(arr.getJSONObject(i)))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun saveNotifications(notifications: List<NotificationItem>) {
+        val key = getUserScopedKey(PREFIX_NOTIFICATIONS) ?: return
+        try {
+            val arr = JSONArray()
+            notifications.forEach { arr.put(it.toJsonObject()) }
+            prefs.edit().putString(key, arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getReminders(): List<ReminderItem> {
+        val key = getUserScopedKey(PREFIX_REMINDERS) ?: return emptyList()
+        val jsonStr = prefs.getString(key, "[]") ?: "[]"
+        val list = mutableListOf<ReminderItem>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                list.add(ReminderItem.fromJsonObject(arr.getJSONObject(i)))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun saveReminders(reminders: List<ReminderItem>) {
+        val key = getUserScopedKey(PREFIX_REMINDERS) ?: return
+        try {
+            val arr = JSONArray()
+            reminders.forEach { arr.put(it.toJsonObject()) }
+            prefs.edit().putString(key, arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getFeedbacks(): List<FeedbackItem> {
+        val key = getUserScopedKey(PREFIX_FEEDBACK) ?: return emptyList()
+        val jsonStr = prefs.getString(key, "[]") ?: "[]"
+        val list = mutableListOf<FeedbackItem>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                list.add(FeedbackItem.fromJsonObject(arr.getJSONObject(i)))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun saveFeedbacks(feedbacks: List<FeedbackItem>) {
+        val key = getUserScopedKey(PREFIX_FEEDBACK) ?: return
+        try {
+            val arr = JSONArray()
+            feedbacks.forEach { arr.put(it.toJsonObject()) }
+            prefs.edit().putString(key, arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun clearSession() {
+        setLoggedInUserEmail(null)
+    }
+}

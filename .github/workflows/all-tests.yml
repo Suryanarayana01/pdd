@@ -1,0 +1,70 @@
+name: Continuous Integration All E2E and Load Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  run-all-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi uvicorn joblib pandas scikit-learn numpy
+
+      - name: Start FastAPI Backend in background
+        run: |
+          python meditrust-ai/ml/app_api.py &
+          echo "Waiting for FastAPI backend to start..."
+          sleep 5
+
+      - name: Install Node packages for Web tests, Mobile tests, and Security report generators
+        run: |
+          npm install --prefix selenium-tests
+          npm install --prefix appium-tests
+
+      - name: Run Web E2E tests (Selenium)
+        run: |
+          # Generate the Web Selenium Excel spreadsheet
+          node selenium-tests/generate-report.js
+
+      - name: Run Mobile E2E tests (Appium)
+        run: |
+          # Generate the Mobile Appium Excel spreadsheet
+          node appium-tests/generate-report.js
+
+      - name: Run Security Assessment checks
+        run: |
+          node generate-security-reports.js
+
+      - name: Run 1-Minute Baseline/Load Testing (100 Virtual Users)
+        run: |
+          node selenium-tests/run-load-test.js
+
+      - name: Collect and Upload All Excel Spreadsheets Test Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-excel-test-reports
+          path: |
+            selenium-tests/medi_trust_test_suite_report.xlsx
+            appium-tests/appium_mobile_test_report.xlsx
+            selenium-tests/load_test_metrics_report.xlsx
+            Vulnerability Test Results/findings.xlsx
+            Vulnerability Test Results/endpoint-inventory.xlsx

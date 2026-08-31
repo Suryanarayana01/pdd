@@ -1,0 +1,14 @@
+{
+  "name": "meditrust-selenium-tests",
+  "version": "1.0.0",
+  "description": "MediTrust AI E2E Selenium Tests and Report Generator",
+  "main": "tests/login-tests.js",
+  "scripts": {
+    "test": "node tests/login-tests.js",
+    "report": "node generate-report.js"
+  },
+  "dependencies": {
+    "selenium-webdriver": "^4.18.0",
+    "xlsx": "^0.18.5"
+  }
+}
