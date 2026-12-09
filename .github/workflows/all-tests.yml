@@ -114,8 +114,12 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses & Verify SDK
+        run: |
+          SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          echo "Using sdkmanager at: $SDKMGR"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          ls -la "${ANDROID_HOME}/licenses" || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -192,23 +196,27 @@ jobs:
           npm ci --prefix meditrust-ai
           npm ci --prefix selenium-tests --ignore-scripts
 
-      - name: Build & Start Web Preview + FastAPI ML Server
+      - name: Build & Run Live Headless Chrome Selenium E2E Tests
         run: |
           npm run build --prefix meditrust-ai
           python meditrust-ai/ml/app_api.py &
+          API_PID=$!
           npm run preview --prefix meditrust-ai -- --port 5173 --host 127.0.0.1 &
-          for i in $(seq 1 20); do
+          WEB_PID=$!
+          cleanup() {
+            kill $WEB_PID $API_PID 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for i in $(seq 1 25); do
             if curl -sf http://localhost:5173 > /dev/null && curl -sf http://localhost:8000/openapi.json > /dev/null; then
               echo "Web preview and ML backend are ready."
-              exit 0
+              break
             fi
             sleep 1
           done
-          echo "Servers failed to start within timeout"
-          exit 1
-
-      - name: Run Live Headless Chrome Selenium E2E Tests
-        run: node selenium-tests/tests/login-tests.js
+          curl -sf http://localhost:5173 > /dev/null
+          curl -sf http://localhost:8000/openapi.json > /dev/null
+          node selenium-tests/tests/login-tests.js
 
       - name: Generate Web E2E Test Suite Report (305 Cases)
         run: node selenium-tests/generate-report.js
