@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -107,72 +108,52 @@ fun DashboardScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Quick Access Grid Card
+            // 4 Core Module Quick Action Grid Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 shape = RoundedCornerShape(16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        QuickActionGridItem(
-                            title = "AI Assistant",
-                            icon = Icons.Default.Chat,
-                            iconColor = MedicalTeal,
-                            iconBg = MedicalTealLight,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            navController.navigate(Screen.AIHealthAssistant.route)
-                        }
-                        QuickActionGridItem(
-                            title = "Reminders",
-                            icon = Icons.Default.Alarm,
-                            iconColor = PrimaryBlue,
-                            iconBg = PrimaryBlueLight,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            navController.navigate(Screen.HealthReminders.route)
-                        }
-                        QuickActionGridItem(
-                            title = "Emergency",
-                            icon = Icons.Default.Warning,
-                            iconColor = RoseAlert,
-                            iconBg = RoseAlertBg,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            navController.navigate(Screen.EmergencySupport.route)
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    QuickActionGridItem(
+                        title = "Health Check",
+                        icon = Icons.Default.PlayArrow,
+                        iconColor = MedicalTeal,
+                        iconBg = MedicalTealLight,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        navController.navigate(Screen.HealthAssessment.route)
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        QuickActionGridItem(
-                            title = "History",
-                            icon = Icons.Default.History,
-                            iconColor = AmberAlert,
-                            iconBg = AmberAlertBg,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            navController.navigate(Screen.HealthHistory.route)
-                        }
-                        QuickActionGridItem(
-                            title = "Feedback",
-                            icon = Icons.Default.Feedback,
-                            iconColor = Color(0xFF8B5CF6), // Purple
-                            iconBg = Color(0xFFF5F3FF),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            navController.navigate(Screen.Feedback.route)
-                        }
-                        QuickActionGridItem(
-                            title = "Profile",
-                            icon = Icons.Default.Person,
-                            iconColor = SlateMedium,
-                            iconBg = SlateLight,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            navController.navigate(Screen.Profile.route)
-                        }
+                    QuickActionGridItem(
+                        title = "Past Records",
+                        icon = Icons.Default.History,
+                        iconColor = AmberAlert,
+                        iconBg = AmberAlertBg,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        navController.navigate(Screen.HealthHistory.route)
+                    }
+                    QuickActionGridItem(
+                        title = "AI Predict",
+                        icon = Icons.Default.Favorite,
+                        iconColor = PrimaryBlue,
+                        iconBg = PrimaryBlueLight,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        navController.navigate(Screen.AIHost.route)
+                    }
+                    QuickActionGridItem(
+                        title = "Reports",
+                        icon = Icons.Default.Assessment,
+                        iconColor = RoseAlert,
+                        iconBg = RoseAlertBg,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        navController.navigate(Screen.Reports.route)
                     }
                 }
             }
@@ -551,6 +532,65 @@ fun DashboardScreen(
                     }
                 }
             }
+
+            // Previous Assessments Section (Core Flow Option)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Previous Assessments",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = DarkNavy
+                        )
+                        TextButton(onClick = { navController.navigate(Screen.HealthHistory.route) }) {
+                            Text("View All (${predictionHistory.size})", color = MedicalTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (predictionHistory.isEmpty()) {
+                        Text(
+                            text = "No previous assessments completed yet. Complete an assessment to track your predictive records.",
+                            fontSize = 12.sp,
+                            color = SlateMedium,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        predictionHistory.take(3).forEach { report ->
+                            ReportListItem(report = report) {
+                                navController.navigate(Screen.HealthHistory.route)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
+
+            // Academic Disclaimer Banner
+            Surface(
+                color = AmberAlertBg,
+                shape = RoundedCornerShape(12.dp),
+                border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(AmberAlertBorder)),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "Academic Evaluation Note: MediTrust AI provides educational AI risk estimates based on clinical research metrics. Predictions do not constitute medical diagnoses. Always consult a certified healthcare professional.",
+                    fontSize = 11.sp,
+                    color = DarkNavy,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
         }
     }
 }
@@ -746,6 +786,23 @@ fun BottomNavigation(
             },
             icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Health Check") },
             label = { Text("Health Check", fontSize = 10.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MedicalTeal,
+                selectedTextColor = MedicalTeal,
+                unselectedIconColor = SlateMedium,
+                unselectedTextColor = SlateMedium,
+                indicatorColor = MedicalTealLight
+            )
+        )
+        NavigationBarItem(
+            selected = activeRoute == Screen.AIHost.route,
+            onClick = {
+                if (activeRoute != Screen.AIHost.route) {
+                    navController.navigate(Screen.AIHost.route)
+                }
+            },
+            icon = { Icon(Icons.Default.Favorite, contentDescription = "AI Prediction") },
+            label = { Text("AI Prediction", fontSize = 10.sp) },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MedicalTeal,
                 selectedTextColor = MedicalTeal,

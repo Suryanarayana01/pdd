@@ -352,12 +352,8 @@ fun AddReminderDialog(
                         value = title,
                         onValueChange = {},
                         readOnly = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = DarkNavy,
-                            unfocusedTextColor = DarkNavy,
-                            focusedBorderColor = MedicalTeal,
-                            unfocusedBorderColor = SlateLight
-                        ),
+                        colors = com.example.meditrust.ui.theme.mediTrustTextFieldColors(),
+                        textStyle = LocalTextStyle.current.copy(color = com.example.meditrust.ui.theme.SlateDark, fontSize = 14.sp, fontWeight = FontWeight.Medium),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -407,12 +403,8 @@ fun AddReminderDialog(
                                     }
                                 }
                             },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = DarkNavy,
-                                unfocusedTextColor = DarkNavy,
-                                focusedBorderColor = MedicalTeal,
-                                unfocusedBorderColor = SlateLight
-                            ),
+                            colors = com.example.meditrust.ui.theme.mediTrustTextFieldColors(),
+                            textStyle = LocalTextStyle.current.copy(color = com.example.meditrust.ui.theme.SlateDark, fontSize = 14.sp, fontWeight = FontWeight.Medium),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -437,12 +429,8 @@ fun AddReminderDialog(
                                     }
                                 }
                             },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = DarkNavy,
-                                unfocusedTextColor = DarkNavy,
-                                focusedBorderColor = MedicalTeal,
-                                unfocusedBorderColor = SlateLight
-                            ),
+                            colors = com.example.meditrust.ui.theme.mediTrustTextFieldColors(),
+                            textStyle = LocalTextStyle.current.copy(color = com.example.meditrust.ui.theme.SlateDark, fontSize = 14.sp, fontWeight = FontWeight.Medium),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         )

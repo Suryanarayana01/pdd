@@ -25,6 +25,7 @@ import com.example.meditrust.ui.theme.DarkNavy
 import com.example.meditrust.ui.theme.MedicalTeal
 import com.example.meditrust.ui.theme.SlateMedium
 import com.example.meditrust.ui.theme.SlateDark
+import com.example.meditrust.ui.theme.mediTrustTextFieldColors
 import com.example.meditrust.viewmodel.AuthViewModel
 import com.example.meditrust.viewmodel.HealthViewModel
 
@@ -137,17 +138,8 @@ fun ResetPasswordScreen(
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = SlateDark,
-                    cursorColor = MedicalTeal,
-                    focusedLabelColor = MedicalTeal,
-                    unfocusedLabelColor = SlateMedium,
-                    focusedPlaceholderColor = SlateMedium,
-                    unfocusedPlaceholderColor = SlateMedium,
-                    focusedBorderColor = MedicalTeal,
-                    unfocusedBorderColor = Color(0xFFCBD5E1)
-                ),
+                colors = mediTrustTextFieldColors(),
+                textStyle = androidx.compose.ui.text.TextStyle(color = SlateDark, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !isSubmitting

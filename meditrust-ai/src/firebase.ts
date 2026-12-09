@@ -1,5 +1,6 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { initializeApp, getApps } from 'firebase/app';
+import { getAuth, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 
 const requiredEnvVars = [
   'VITE_FIREBASE_API_KEY',
@@ -42,8 +43,19 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+// Application-Specific Named Firebase App to isolate from other localhost projects
+export const FIREBASE_APP_NAME = 'meditrust-ai-web';
 
-// Initialize Firebase Auth
+const existingApp = getApps().find(a => a.name === FIREBASE_APP_NAME);
+const app = existingApp || initializeApp(firebaseConfig, FIREBASE_APP_NAME);
+
+// Initialize Scoped Firebase Auth & Firestore
 export const auth = getAuth(app);
+export const db = getFirestore(app);
+
+// Explicitly set browserLocalPersistence on the scoped auth instance
+setPersistence(auth, browserLocalPersistence).catch((err) => {
+  console.warn('[MediTrust AI] Auth persistence configuration note:', err);
+});
+
+

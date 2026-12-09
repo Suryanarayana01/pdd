@@ -32,11 +32,12 @@ export default function ForgotPassword() {
       await resetPassword(emailTrimmed);
       setSuccessMessage('Password reset email sent! Please check your inbox for instructions.');
       setEmail('');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Password reset error:", err);
       let userFriendlyMessage = 'An error occurred while requesting password reset.';
-      if (err && err.code) {
-        switch (err.code) {
+      const authErr = err as { code?: string; message?: string };
+      if (authErr && authErr.code) {
+        switch (authErr.code) {
           case 'auth/invalid-email':
             userFriendlyMessage = 'The email address is badly formatted.';
             break;
@@ -50,7 +51,7 @@ export default function ForgotPassword() {
             userFriendlyMessage = 'Network error. Please check your internet connection.';
             break;
           default:
-            userFriendlyMessage = err.message || userFriendlyMessage;
+            userFriendlyMessage = authErr.message || userFriendlyMessage;
         }
       }
       setError(userFriendlyMessage);

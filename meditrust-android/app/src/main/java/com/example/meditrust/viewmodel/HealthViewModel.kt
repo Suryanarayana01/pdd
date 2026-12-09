@@ -2,27 +2,25 @@ package com.example.meditrust.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.meditrust.data.SharedPreferencesManager
-import com.example.meditrust.model.AssessmentData
-import com.example.meditrust.model.PredictionResults
+import com.example.meditrust.model.*
 import com.example.meditrust.utils.MockAIEngine
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.example.meditrust.model.NotificationItem
-import com.example.meditrust.model.ReminderItem
-import com.example.meditrust.model.FeedbackItem
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.UUID
+import java.util.*
 
 class HealthViewModel(application: Application) : AndroidViewModel(application) {
     private val db = SharedPreferencesManager(application)
+    private val firestore = FirebaseFirestore.getInstance()
+    private val auth = FirebaseAuth.getInstance()
 
     private val _assessmentData = MutableStateFlow<AssessmentData?>(null)
     val assessmentData: StateFlow<AssessmentData?> = _assessmentData.asStateFlow()
@@ -43,43 +41,231 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     val feedbacks: StateFlow<List<FeedbackItem>> = _feedbacks.asStateFlow()
 
     init {
-        // Initial load if user is already logged in
         loadUserData()
     }
 
+    private fun parseFactors(raw: Any?): List<ContributingFactor> {
+        if (raw !is List<*>) return emptyList()
+        return raw.mapNotNull { item ->
+            if (item is Map<*, *>) {
+                ContributingFactor(
+                    name = item["name"] as? String ?: "",
+                    weight = (item["weight"] as? Number)?.toInt() ?: 0,
+                    color = item["color"] as? String ?: "#000000",
+                    description = item["description"] as? String ?: ""
+                )
+            } else null
+        }
+    }
+
+    /**
+     * Load user data from local storage and sync with Cloud Firestore
+     */
     fun loadUserData() {
+        // 1. Load from local cache immediately
         _assessmentData.value = db.getAssessmentData()
         _predictionResults.value = db.getPredictionResults()
         _predictionHistory.value = db.getPredictionHistory()
         _notifications.value = db.getNotifications()
         _reminders.value = db.getReminders()
         _feedbacks.value = db.getFeedbacks()
+
+        // 2. Sync from Cloud Firestore if user is authenticated
+        val currentUser = auth.currentUser
+        if (currentUser != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    firestore.collection("assessments")
+                        .whereEqualTo("userId", currentUser.uid)
+                        .get()
+                        .addOnSuccessListener { querySnapshot ->
+                            if (!querySnapshot.isEmpty) {
+                                val cloudHistory = mutableListOf<PredictionResults>()
+                                var latestAssessment: AssessmentData? = null
+                                var latestPrediction: PredictionResults? = null
+
+                                for (doc in querySnapshot.documents) {
+                                    val predMap = doc.get("predictionResults") as? Map<*, *>
+                                    val assessMap = doc.get("assessmentData") as? Map<*, *>
+
+                                    if (predMap != null) {
+                                        val date = predMap["dateGenerated"] as? String ?: ""
+                                        val diabMap = predMap["diabetes"] as? Map<*, *>
+                                        val htnMap = predMap["hypertension"] as? Map<*, *>
+                                        val hdMap = predMap["heartDisease"] as? Map<*, *>
+
+                                        val diab = RiskPrediction(
+                                            riskPercentage = (diabMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
+                                            riskLevel = diabMap?.get("riskLevel") as? String ?: "Low",
+                                            confidenceScore = (diabMap?.get("confidenceScore") as? Number)?.toInt() ?: 73,
+                                            primaryInsight = diabMap?.get("primaryInsight") as? String ?: "",
+                                            contributingFactors = parseFactors(diabMap?.get("contributingFactors")),
+                                            recommendation = diabMap?.get("recommendation") as? String ?: ""
+                                        )
+                                        val htn = RiskPrediction(
+                                            riskPercentage = (htnMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
+                                            riskLevel = htnMap?.get("riskLevel") as? String ?: "Low",
+                                            confidenceScore = (htnMap?.get("confidenceScore") as? Number)?.toInt() ?: 74,
+                                            primaryInsight = htnMap?.get("primaryInsight") as? String ?: "",
+                                            contributingFactors = parseFactors(htnMap?.get("contributingFactors")),
+                                            recommendation = htnMap?.get("recommendation") as? String ?: ""
+                                        )
+                                        val hd = RiskPrediction(
+                                            riskPercentage = (hdMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
+                                            riskLevel = hdMap?.get("riskLevel") as? String ?: "Low",
+                                            confidenceScore = (hdMap?.get("confidenceScore") as? Number)?.toInt() ?: 69,
+                                            primaryInsight = hdMap?.get("primaryInsight") as? String ?: "",
+                                            contributingFactors = parseFactors(hdMap?.get("contributingFactors")),
+                                            recommendation = hdMap?.get("recommendation") as? String ?: ""
+                                        )
+
+                                        val predResult = PredictionResults(
+                                            diabetes = diab,
+                                            hypertension = htn,
+                                            heartDisease = hd,
+                                            dateGenerated = date
+                                        )
+                                        cloudHistory.add(predResult)
+                                    }
+
+                                    if (assessMap != null && latestAssessment == null) {
+                                        @Suppress("UNCHECKED_CAST")
+                                        latestAssessment = AssessmentData(
+                                            age = assessMap["age"]?.toString() ?: "",
+                                            gender = assessMap["gender"]?.toString() ?: "",
+                                            height = assessMap["height"]?.toString() ?: "",
+                                            weight = assessMap["weight"]?.toString() ?: "",
+                                            bloodPressure = assessMap["bloodPressure"]?.toString() ?: "",
+                                            bloodSugar = assessMap["bloodSugar"]?.toString() ?: "",
+                                            heartRate = assessMap["heartRate"]?.toString() ?: "",
+                                            smokingStatus = assessMap["smokingStatus"]?.toString() ?: "Never",
+                                            exerciseFrequency = assessMap["exerciseFrequency"]?.toString() ?: "Weekly",
+                                            symptoms = (assessMap["symptoms"] as? List<String>) ?: emptyList()
+                                        )
+                                    }
+                                }
+
+                                if (cloudHistory.isNotEmpty()) {
+                                    latestPrediction = cloudHistory.first()
+                                    _predictionHistory.value = cloudHistory
+                                    db.savePredictionHistory(cloudHistory)
+
+                                    if (latestPrediction != null) {
+                                        _predictionResults.value = latestPrediction
+                                        db.savePredictionResults(latestPrediction)
+                                    }
+                                    if (latestAssessment != null) {
+                                        _assessmentData.value = latestAssessment
+                                        db.saveAssessmentData(latestAssessment)
+                                    }
+                                }
+                            }
+                        }
+                        .addOnFailureListener { e ->
+                            android.util.Log.w("MediTrustHealth", "Firestore sync note: ${e.message}")
+                        }
+                } catch (e: Exception) {
+                    android.util.Log.w("MediTrustHealth", "Load user data cloud sync note: ${e.message}")
+                }
+            }
+        }
     }
 
+    /**
+     * Submit Health Assessment, generate AI Predictions, and sync to Cloud Firestore
+     */
     fun submitAssessment(data: AssessmentData) {
         viewModelScope.launch(Dispatchers.IO) {
-            // Generate AI Prediction
             val results = MockAIEngine.generatePrediction(data)
 
-            // Save scoped user data in localStorage (SharedPreferences)
+            // Save to local SQLite/SharedPreferences cache
             db.saveAssessmentData(data)
             db.savePredictionResults(results)
 
-            // Append to prediction history list
             val currentHistory = db.getPredictionHistory().toMutableList()
-            currentHistory.add(0, results) // Insert at front (most recent first)
+            currentHistory.add(0, results)
             db.savePredictionHistory(currentHistory)
 
-            // Update UI state flows on Main thread
+            // Persist to Cloud Firestore under authenticated UID
+            val currentUser = auth.currentUser
+            if (currentUser != null) {
+                try {
+                    val recordId = "assessment_${currentUser.uid}_${System.currentTimeMillis()}"
+                    val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }.format(Date())
+
+                    val assessmentMap = hashMapOf(
+                        "id" to recordId,
+                        "userId" to currentUser.uid,
+                        "userEmail" to (currentUser.email ?: ""),
+                        "createdAt" to nowIso,
+                        "dateFormatted" to results.dateGenerated,
+                        "assessmentData" to hashMapOf(
+                            "age" to data.age,
+                            "gender" to data.gender,
+                            "height" to data.height,
+                            "weight" to data.weight,
+                            "bloodPressure" to data.bloodPressure,
+                            "bloodSugar" to data.bloodSugar,
+                            "heartRate" to data.heartRate,
+                            "smokingStatus" to data.smokingStatus,
+                            "exerciseFrequency" to data.exerciseFrequency,
+                            "symptoms" to data.symptoms
+                        ),
+                        "predictionResults" to hashMapOf(
+                            "dateGenerated" to results.dateGenerated,
+                            "diabetes" to hashMapOf(
+                                "riskPercentage" to results.diabetes.riskPercentage,
+                                "riskLevel" to results.diabetes.riskLevel,
+                                "confidenceScore" to results.diabetes.confidenceScore,
+                                "primaryInsight" to results.diabetes.primaryInsight,
+                                "recommendation" to results.diabetes.recommendation,
+                                "contributingFactors" to results.diabetes.contributingFactors.map { f ->
+                                    hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
+                                }
+                            ),
+                            "hypertension" to hashMapOf(
+                                "riskPercentage" to results.hypertension.riskPercentage,
+                                "riskLevel" to results.hypertension.riskLevel,
+                                "confidenceScore" to results.hypertension.confidenceScore,
+                                "primaryInsight" to results.hypertension.primaryInsight,
+                                "recommendation" to results.hypertension.recommendation,
+                                "contributingFactors" to results.hypertension.contributingFactors.map { f ->
+                                    hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
+                                }
+                            ),
+                            "heartDisease" to hashMapOf(
+                                "riskPercentage" to results.heartDisease.riskPercentage,
+                                "riskLevel" to results.heartDisease.riskLevel,
+                                "confidenceScore" to results.heartDisease.confidenceScore,
+                                "primaryInsight" to results.heartDisease.primaryInsight,
+                                "recommendation" to results.heartDisease.recommendation,
+                                "contributingFactors" to results.heartDisease.contributingFactors.map { f ->
+                                    hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
+                                }
+                            )
+                        )
+                    )
+
+                    // Write to top-level assessments collection
+                    firestore.collection("assessments").document(recordId).set(assessmentMap)
+                    // Write to user profile subcollection
+                    firestore.collection("users").document(currentUser.uid)
+                        .collection("assessments").document(recordId).set(assessmentMap)
+                } catch (e: Exception) {
+                    android.util.Log.w("MediTrustHealth", "Firestore assessment write notice: ${e.message}")
+                }
+            }
+
             withContext(Dispatchers.Main) {
                 _assessmentData.value = data
                 _predictionResults.value = results
                 _predictionHistory.value = currentHistory
 
-                // Generate actual system-linked notifications
                 addNotification(
                     title = "Assessment Completed",
-                    message = "Your health assessment has been submitted successfully.",
+                    message = "Your health assessment has been submitted and saved successfully.",
                     type = "Assessment"
                 )
                 addNotification(
@@ -87,27 +273,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                     message = "Risk levels calculated: Diabetes (${results.diabetes.riskLevel}), Hypertension (${results.hypertension.riskLevel}), Heart Disease (${results.heartDisease.riskLevel}).",
                     type = "Prediction"
                 )
-                addNotification(
-                    title = "Health Report Generated",
-                    message = "A new medical risk evaluation report is now available in your Reports tab.",
-                    type = "Report"
-                )
-
-                // Conditional recommendations
-                if (results.diabetes.riskLevel == "High" || results.diabetes.riskLevel == "Medium") {
-                    addNotification(
-                        title = "Important Recommendation",
-                        message = "Fasting blood sugar or BMI levels are elevated. Reduce sugar intake and try to walk 30 minutes daily.",
-                        type = "Recommendation"
-                    )
-                }
-                if (results.hypertension.riskLevel == "High" || results.hypertension.riskLevel == "Medium") {
-                    addNotification(
-                        title = "Important Recommendation",
-                        message = "Systolic blood pressure reading is elevated. Monitor sodium intake and practice stress relief.",
-                        type = "Recommendation"
-                    )
-                }
             }
         }
     }
@@ -121,7 +286,9 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         _feedbacks.value = emptyList()
     }
 
-    // --- Notifications Actions ---
+    // ==========================================
+    // NOTIFICATIONS & REMINDERS
+    // ==========================================
 
     fun addNotification(title: String, message: String, type: String) {
         val sdf = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.US)
@@ -154,8 +321,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         _notifications.value = updated
     }
 
-    // --- Reminders Actions ---
-
     fun addReminder(title: String, hour: Int, minute: Int): ReminderItem {
         val newItem = ReminderItem(
             id = UUID.randomUUID().toString(),
@@ -184,8 +349,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         db.saveReminders(updated)
         _reminders.value = updated
     }
-
-    // --- Feedback Actions ---
 
     fun submitFeedback(rating: Int, category: String, message: String, userEmail: String) {
         val sdf = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.US)

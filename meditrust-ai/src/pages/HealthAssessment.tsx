@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check } from 'lucide-react';
+import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check, CheckCircle2 } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
-import type { AssessmentData } from '../context/HealthContext';
+import type { AssessmentData, PredictionResults } from '../context/HealthContext';
 import { generatePrediction } from '../utils/mockAIEngine';
 
 const defaultData: AssessmentData = {
@@ -22,6 +22,29 @@ const SYMPTOMS_LIST = [
   'Headache', 'Fever', 'Fatigue', 'Nausea', 
   'Shortness of Breath', 'Dizziness', 'Chest Pain', 'Frequent Urination'
 ];
+
+const SMOKING_OPTIONS = [
+  { value: 'Never', label: 'Never', description: 'Has never smoked.' },
+  { value: 'Former', label: 'Former', description: 'Smoked previously but has quit.' },
+  { value: 'Current', label: 'Current', description: 'Currently smokes.' }
+];
+
+const EXERCISE_OPTIONS = [
+  { value: 'Never', label: 'Never', description: 'No regular exercise or sedentary routine.' },
+  { value: 'Rarely', label: 'Rarely', description: 'Less than once per week.' },
+  { value: 'Weekly', label: 'Weekly', description: '1 to 2 times per week.' },
+  { value: '3–5 times per week', label: '3–5 times per week', description: 'Moderate regular workouts.' },
+  { value: 'Daily', label: 'Daily', description: 'Active physical workout every day.' }
+];
+
+const ErrorMsg = ({ msg }: { msg?: string }) => {
+  if (!msg) return null;
+  return (
+    <p className="text-red-500 text-xs mt-1 flex items-center gap-1">
+      <AlertCircle size={12} /> {msg}
+    </p>
+  );
+};
 
 const formatBloodPressure = (value: string, oldValue: string): string => {
   // If the user is deleting the slash
@@ -58,11 +81,72 @@ const formatBloodPressure = (value: string, oldValue: string): string => {
 
 export default function HealthAssessment() {
   const navigate = useNavigate();
-  const { setAssessmentData, setPredictionResults, addPredictionToHistory } = useHealthContext();
+  const { saveAssessmentAndPrediction } = useHealthContext();
   const [formData, setFormData] = useState<AssessmentData>(defaultData);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
+
+  // Dropdown states & refs
   const [showSmokingDropdown, setShowSmokingDropdown] = useState(false);
   const [showExerciseDropdown, setShowExerciseDropdown] = useState(false);
+  const [smokingOpenUpward, setSmokingOpenUpward] = useState(false);
+  const [exerciseOpenUpward, setExerciseOpenUpward] = useState(false);
+
+  const smokingContainerRef = useRef<HTMLDivElement>(null);
+  const exerciseContainerRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdowns on outside click or Escape key, without blocking normal scrolling
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (smokingContainerRef.current && !smokingContainerRef.current.contains(target)) {
+        setShowSmokingDropdown(false);
+      }
+      if (exerciseContainerRef.current && !exerciseContainerRef.current.contains(target)) {
+        setShowExerciseDropdown(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSmokingDropdown(false);
+        setShowExerciseDropdown(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown, { passive: true });
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const toggleSmokingDropdown = () => {
+    if (!showSmokingDropdown && smokingContainerRef.current) {
+      const rect = smokingContainerRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      // Open upward if viewport space below is restricted (<220px)
+      setSmokingOpenUpward(spaceBelow < 220 && rect.top > spaceBelow);
+    }
+    setShowSmokingDropdown(prev => !prev);
+    setShowExerciseDropdown(false);
+  };
+
+  const toggleExerciseDropdown = () => {
+    if (!showExerciseDropdown && exerciseContainerRef.current) {
+      const rect = exerciseContainerRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      // Open upward if viewport space below is restricted (<260px)
+      setExerciseOpenUpward(spaceBelow < 260 && rect.top > spaceBelow);
+    }
+    setShowExerciseDropdown(prev => !prev);
+    setShowSmokingDropdown(false);
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -167,7 +251,8 @@ export default function HealthAssessment() {
       return;
     }
 
-    setAssessmentData(formData);
+    setIsSubmitting(true);
+    setSuccessMessage('');
     
     const requestData = {
       ...formData,
@@ -177,6 +262,8 @@ export default function HealthAssessment() {
       bloodSugar: Number(formData.bloodSugar) || 0,
       heartRate: Number(formData.heartRate) || 0,
     };
+
+    let results: PredictionResults;
 
     try {
       const response = await fetch('http://127.0.0.1:8000/predict', {
@@ -191,27 +278,22 @@ export default function HealthAssessment() {
         throw new Error('API server returned an error');
       }
 
-      const results = await response.json();
-      setPredictionResults(results);
-      addPredictionToHistory(results);
-    } catch (error) {
-      console.warn("FastAPI prediction failed, falling back to local predictor:", error);
-      // Generate fallback prediction
-      const results = generatePrediction(formData);
-      setPredictionResults(results);
-      addPredictionToHistory(results);
+      results = await response.json();
+    } catch {
+      // Robust clinical rule-based calculation fallback
+      results = generatePrediction(formData);
     }
 
-    navigate('/prediction');
-  };
-
-  const ErrorMsg = ({ msg }: { msg?: string }) => {
-    if (!msg) return null;
-    return (
-      <p className="text-red-500 text-xs mt-1 flex items-center gap-1">
-        <AlertCircle size={12} /> {msg}
-      </p>
-    );
+    try {
+      await saveAssessmentAndPrediction(formData, results);
+      setSuccessMessage('Health assessment saved successfully! Navigating to AI risk prediction...');
+      setTimeout(() => {
+        navigate('/prediction');
+      }, 700);
+    } catch (saveError) {
+      console.error('Failed to save assessment record:', saveError);
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -223,7 +305,7 @@ export default function HealthAssessment() {
 
       <form onSubmit={handleSubmit} noValidate>
         {/* Basic Demographics */}
-        <div className="glass-card p-8 rounded-2xl mb-8">
+        <div className="glass-card p-8 rounded-2xl mb-8 relative z-10">
           <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
             <FileText className="text-teal-500" /> Basic Details
           </h2>
@@ -258,11 +340,19 @@ export default function HealthAssessment() {
               <input type="number" name="weight" value={formData.weight} onChange={handleInputChange} className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none ${errors.weight ? 'border-red-500 bg-red-50' : 'border-slate-300'}`} />
               <ErrorMsg msg={errors.weight} />
             </div>
+
+            {/* Live Calculated BMI Display */}
+            {Number(formData.height) > 0 && Number(formData.weight) > 0 && (
+              <div className="md:col-span-2 p-3 bg-teal-50 border border-teal-200 rounded-xl text-teal-900 text-xs font-semibold flex items-center justify-between">
+                <span>Calculated BMI: <strong>{(Number(formData.weight) / Math.pow(Number(formData.height) / 100, 2)).toFixed(1)} kg/m²</strong></span>
+                <span className="text-teal-700 font-medium">Derived automatically from height and weight</span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Vitals & Lifestyle */}
-        <div className="glass-card p-8 rounded-2xl mb-8">
+        {/* Vitals & Lifestyle - Explicitly elevated stacking context so dropdowns overlay Section 3 */}
+        <div className={`glass-card p-8 rounded-2xl mb-8 relative transition-all ${showExerciseDropdown || showSmokingDropdown ? 'z-40' : 'z-20'}`}>
           <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
             <Activity className="text-teal-500" /> Health Metrics & Lifestyle
           </h2>
@@ -298,66 +388,123 @@ export default function HealthAssessment() {
               />
               <ErrorMsg msg={errors.heartRate} />
             </div>
-            <div className="relative">
-              <label className="block text-sm font-medium text-slate-700 mb-1">Smoking Status</label>
+
+            {/* Smoking Status Dropdown */}
+            <div ref={smokingContainerRef} className="relative">
+              <label id="smoking-status-label" className="block text-sm font-medium text-slate-700 mb-1">
+                Smoking Status
+              </label>
               <button
                 type="button"
-                onClick={() => {
-                  setShowSmokingDropdown(!showSmokingDropdown);
-                  setShowExerciseDropdown(false);
-                }}
-                className="w-full px-3 py-2 bg-slate-50/50 border-l-4 border-l-slate-400 border-y border-r border-slate-300 rounded-lg text-left text-sm text-slate-800 flex justify-between items-center focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer font-medium"
+                id="smoking-status-btn"
+                aria-haspopup="listbox"
+                aria-expanded={showSmokingDropdown}
+                aria-labelledby="smoking-status-label smoking-status-btn"
+                onClick={toggleSmokingDropdown}
+                className="w-full px-3.5 py-2.5 bg-white border-l-4 border-l-slate-500 border-y border-r border-slate-300 rounded-xl text-left text-sm text-slate-800 flex justify-between items-center focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer font-medium hover:border-slate-400 shadow-sm transition-all"
               >
-                <span>{formData.smokingStatus}</span>
-                <ChevronDown size={16} className="text-slate-400" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-slate-900">{formData.smokingStatus}</span>
+                  <span className="text-xs text-slate-500 font-normal">
+                    {SMOKING_OPTIONS.find(o => o.value === formData.smokingStatus)?.description || 'Select smoking history'}
+                  </span>
+                </div>
+                <ChevronDown size={18} className={`text-slate-400 transition-transform duration-200 shrink-0 ml-2 ${showSmokingDropdown ? 'rotate-180' : ''}`} />
               </button>
+
               {showSmokingDropdown && (
-                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-150 rounded-xl shadow-xl p-1.5 space-y-1">
-                  {['Never', 'Former', 'Current'].map(opt => (
+                <div 
+                  role="listbox"
+                  aria-labelledby="smoking-status-label"
+                  className={`absolute z-50 w-full bg-white border border-slate-200 rounded-2xl shadow-2xl p-2 space-y-1.5 max-h-64 overflow-y-auto ${
+                    smokingOpenUpward ? 'bottom-full mb-2' : 'top-full mt-2'
+                  }`}
+                  style={{ boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)' }}
+                >
+                  {SMOKING_OPTIONS.map(opt => (
                     <button
-                      key={opt}
+                      key={opt.value}
                       type="button"
+                      role="option"
+                      aria-selected={formData.smokingStatus === opt.value}
                       onClick={() => {
-                        setFormData(prev => ({ ...prev, smokingStatus: opt }));
+                        setFormData(prev => ({ ...prev, smokingStatus: opt.value }));
                         setShowSmokingDropdown(false);
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${formData.smokingStatus === opt ? 'bg-slate-100 text-slate-800 border-l-4 border-l-slate-500' : 'text-slate-700 hover:bg-slate-50'}`}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                        formData.smokingStatus === opt.value
+                          ? 'bg-slate-100 text-slate-900 border-l-4 border-l-slate-600'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
                     >
-                      <span>{opt}</span>
-                      {formData.smokingStatus === opt && <Check size={14} className="text-slate-500" />}
+                      <div className="flex flex-col">
+                        <span className="font-bold text-sm text-slate-900">{opt.label}</span>
+                        <span className="text-xs text-slate-500 font-normal mt-0.5">{opt.description}</span>
+                      </div>
+                      {formData.smokingStatus === opt.value && (
+                        <Check size={16} className="text-slate-600 shrink-0 ml-2" />
+                      )}
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="md:col-span-2 relative">
-              <label className="block text-sm font-medium text-slate-700 mb-1">Exercise Frequency</label>
+            {/* Exercise Frequency Dropdown */}
+            <div ref={exerciseContainerRef} className="md:col-span-2 relative">
+              <label id="exercise-frequency-label" className="block text-sm font-medium text-slate-700 mb-1">
+                Exercise Frequency
+              </label>
               <button
                 type="button"
-                onClick={() => {
-                  setShowExerciseDropdown(!showExerciseDropdown);
-                  setShowSmokingDropdown(false);
-                }}
-                className="w-full px-3 py-2 bg-teal-50/10 border-l-4 border-l-teal-500 border-y border-r border-slate-300 rounded-lg text-left text-sm text-slate-800 flex justify-between items-center focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer font-medium"
+                id="exercise-frequency-btn"
+                aria-haspopup="listbox"
+                aria-expanded={showExerciseDropdown}
+                aria-labelledby="exercise-frequency-label exercise-frequency-btn"
+                onClick={toggleExerciseDropdown}
+                className="w-full px-3.5 py-2.5 bg-white border-l-4 border-l-teal-500 border-y border-r border-slate-300 rounded-xl text-left text-sm text-slate-800 flex justify-between items-center focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer font-medium hover:border-slate-400 shadow-sm transition-all"
               >
-                <span>{formData.exerciseFrequency}</span>
-                <ChevronDown size={16} className="text-slate-400" />
+                <div className="flex flex-col">
+                  <span className="font-semibold text-slate-900">{formData.exerciseFrequency}</span>
+                  <span className="text-xs text-slate-500 font-normal">
+                    {EXERCISE_OPTIONS.find(o => o.value === formData.exerciseFrequency)?.description || 'Select exercise activity level'}
+                  </span>
+                </div>
+                <ChevronDown size={18} className={`text-slate-400 transition-transform duration-200 shrink-0 ml-2 ${showExerciseDropdown ? 'rotate-180' : ''}`} />
               </button>
+
               {showExerciseDropdown && (
-                <div className="absolute z-50 w-full mt-1 bg-white border border-slate-150 rounded-xl shadow-xl p-1.5 space-y-1">
-                  {['Never', 'Rarely', 'Occasionally', 'Weekly', 'Daily'].map(opt => (
+                <div 
+                  role="listbox"
+                  aria-labelledby="exercise-frequency-label"
+                  className={`absolute z-50 w-full bg-white border border-slate-200 rounded-2xl shadow-2xl p-2 space-y-1.5 max-h-72 overflow-y-auto ${
+                    exerciseOpenUpward ? 'bottom-full mb-2' : 'top-full mt-2'
+                  }`}
+                  style={{ boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)' }}
+                >
+                  {EXERCISE_OPTIONS.map(opt => (
                     <button
-                      key={opt}
+                      key={opt.value}
                       type="button"
+                      role="option"
+                      aria-selected={formData.exerciseFrequency === opt.value}
                       onClick={() => {
-                        setFormData(prev => ({ ...prev, exerciseFrequency: opt }));
+                        setFormData(prev => ({ ...prev, exerciseFrequency: opt.value }));
                         setShowExerciseDropdown(false);
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${formData.exerciseFrequency === opt ? 'bg-teal-50 text-teal-700 border-l-4 border-l-teal-500' : 'text-slate-700 hover:bg-slate-50'}`}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                        formData.exerciseFrequency === opt.value
+                          ? 'bg-teal-50 text-teal-800 border-l-4 border-l-teal-600'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
                     >
-                      <span>{opt}</span>
-                      {formData.exerciseFrequency === opt && <Check size={14} className="text-teal-600" />}
+                      <div className="flex flex-col">
+                        <span className="font-bold text-sm text-slate-900">{opt.label}</span>
+                        <span className="text-xs text-slate-500 font-normal mt-0.5">{opt.description}</span>
+                      </div>
+                      {formData.exerciseFrequency === opt.value && (
+                        <Check size={16} className="text-teal-600 shrink-0 ml-2" />
+                      )}
                     </button>
                   ))}
                 </div>
@@ -366,8 +513,8 @@ export default function HealthAssessment() {
           </div>
         </div>
 
-        {/* Symptoms */}
-        <div className="glass-card p-8 rounded-2xl mb-8">
+        {/* Section 3: Current Symptoms */}
+        <div className="glass-card p-8 rounded-2xl mb-8 relative z-10">
           <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
             <Activity className="text-teal-500" /> Current Symptoms
           </h2>
@@ -381,9 +528,30 @@ export default function HealthAssessment() {
           </div>
         </div>
 
+        {/* Success message banner */}
+        {successMessage && (
+          <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold flex items-center gap-2">
+            <CheckCircle2 size={18} className="text-emerald-600" />
+            <span>{successMessage}</span>
+          </div>
+        )}
+
         <div className="flex justify-end">
-          <button type="submit" className="inline-flex items-center px-6 py-3 bg-teal-600 text-white font-medium rounded-xl hover:bg-teal-700 transition-colors shadow-lg shadow-teal-500/30">
-            Generate AI Prediction <ArrowRight className="ml-2 w-5 h-5" />
+          <button 
+            type="submit" 
+            disabled={isSubmitting}
+            className="inline-flex items-center px-6 py-3 bg-teal-600 text-white font-medium rounded-xl hover:bg-teal-700 transition-colors shadow-lg shadow-teal-500/30 disabled:opacity-50 cursor-pointer"
+          >
+            {isSubmitting ? (
+              <>
+                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
+                Saving Assessment...
+              </>
+            ) : (
+              <>
+                Generate AI Prediction <ArrowRight className="ml-2 w-5 h-5" />
+              </>
+            )}
           </button>
         </div>
       </form>

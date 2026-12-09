@@ -13,53 +13,88 @@ const getRiskLevel = (percentage: number): 'Low' | 'Medium' | 'High' => {
 
 export const generatePrediction = (data: AssessmentData): PredictionResults => {
   const age = Number(data.age) || 30;
-  const bmi = (Number(data.weight) / Math.pow(Number(data.height) / 100, 2)) || 22;
+  const heightCm = Number(data.height) || 170;
+  const weightKg = Number(data.weight) || 70;
+  const bmi = heightCm > 0 ? Number((weightKg / Math.pow(heightCm / 100, 2)).toFixed(1)) : 22;
   const { sys: sysBP } = parseBP(data.bloodPressure);
   const bloodSugar = Number(data.bloodSugar) || 90;
   
-  // Weights setup
+  // Weights setup based on clinical guideline thresholds
   const ageWeight = age > 50 ? 15 : (age > 40 ? 10 : 5);
   const bmiWeight = bmi > 30 ? 20 : (bmi > 25 ? 10 : 0);
   const sysBPWeight = sysBP > 140 ? 25 : (sysBP > 130 ? 15 : 0);
   const sugarWeight = bloodSugar > 125 ? 30 : (bloodSugar > 100 ? 15 : 0);
-  const smokingWeight = data.smokingStatus === 'Current' ? 20 : (data.smokingStatus === 'Former' ? 10 : -5);
-  const exerciseWeight = data.exerciseFrequency === 'Never' ? 15 : (data.exerciseFrequency === 'Daily' ? -20 : -10);
+  // Smoking weight calculation
+  let smokingWeight = -5;
+  if (data.smokingStatus === 'Current') {
+    smokingWeight = 20;
+  } else if (data.smokingStatus === 'Former') {
+    smokingWeight = 10;
+  } else {
+    smokingWeight = -5; // Never smoked is protective
+  }
 
-  // Diabetes
+  // Exercise frequency weight calculation
+  let exerciseWeight = 0;
+  if (data.exerciseFrequency === 'Never') {
+    exerciseWeight = 15;
+  } else if (data.exerciseFrequency === 'Rarely') {
+    exerciseWeight = 10;
+  } else if (data.exerciseFrequency === 'Weekly') {
+    exerciseWeight = -5;
+  } else if (data.exerciseFrequency === '3–5 times per week' || data.exerciseFrequency === '3-5 times per week') {
+    exerciseWeight = -15;
+  } else if (data.exerciseFrequency === 'Daily') {
+    exerciseWeight = -20;
+  } else {
+    exerciseWeight = 0;
+  }
+
+  // Diabetes Risk Calculation
   let diabetesRisk = 10 + ageWeight + bmiWeight + sugarWeight + exerciseWeight;
   diabetesRisk = Math.max(5, Math.min(95, diabetesRisk));
   
   const diabetesPrediction: RiskPrediction = {
     riskPercentage: diabetesRisk,
     riskLevel: getRiskLevel(diabetesRisk),
-    confidenceScore: 92,
-    primaryInsight: diabetesRisk > 50 ? "Elevated blood sugar and BMI are primary drivers." : "Healthy metrics indicate low risk.",
+    confidenceScore: 73, // Documented test set accuracy from ML evaluation
+    primaryInsight: diabetesRisk > 50 
+      ? "Elevated blood sugar and BMI are primary drivers increasing metabolic strain." 
+      : "Fasting glucose and metabolic metrics are within normal ranges.",
+    recommendation: diabetesRisk > 50 
+      ? "Monitor fasting blood sugar weekly, limit refined sugars, and target 30 minutes of daily aerobic exercise."
+      : "Maintain a balanced, fiber-rich diet and continue regular physical activity.",
     contributingFactors: [
-      { name: 'Blood Sugar', weight: sugarWeight, color: '#f43f5e', description: `Your fasting blood sugar of ${bloodSugar} mg/dL highly influences this score.` },
-      { name: 'BMI', weight: bmiWeight, color: '#f59e0b', description: `Your calculated BMI is ${bmi.toFixed(1)}.` },
-      { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Your exercise frequency (${data.exerciseFrequency}) serves as a modifying factor.` }
+      { name: 'Blood Sugar', weight: sugarWeight, color: '#f43f5e', description: `Your fasting blood sugar of ${bloodSugar} mg/dL is a primary metabolic driver.` },
+      { name: 'BMI', weight: bmiWeight, color: '#f59e0b', description: `Your calculated BMI is ${bmi.toFixed(1)} kg/m².` },
+      { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Your exercise frequency (${data.exerciseFrequency}) acts as a lifestyle modifier.` }
     ]
   };
 
-  // Hypertension
+  // Hypertension Risk Calculation
   let htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight;
   htnRisk = Math.max(5, Math.min(95, htnRisk));
 
   const htnPrediction: RiskPrediction = {
     riskPercentage: htnRisk,
     riskLevel: getRiskLevel(htnRisk),
-    confidenceScore: 89,
-    primaryInsight: htnRisk > 50 ? "High systolic pressure and lifestyle factors increase risk." : "Blood pressure is well within normal ranges.",
+    confidenceScore: 74, // Documented test set accuracy from ML evaluation
+    primaryInsight: htnRisk > 50 
+      ? "Elevated systolic pressure combined with lifestyle factors elevates arterial stress." 
+      : "Blood pressure reading is well within normal clinical limits.",
+    recommendation: htnRisk > 50 
+      ? "Reduce dietary sodium (<2,000 mg/day), monitor blood pressure twice weekly, and practice stress-reduction routines."
+      : "Keep up regular cardiovascular exercise and maintain a balanced low-sodium diet.",
     contributingFactors: [
-      { name: 'Blood Pressure', weight: sysBPWeight, color: '#f43f5e', description: `Your systolic reading of ${sysBP} mmHg is a major factor.` },
-      { name: 'Age', weight: ageWeight, color: '#94a3b8', description: `Vascular elasticity typically decreases with age.` },
-      { name: 'Smoking', weight: smokingWeight, color: '#f59e0b', description: `Smoking status (${data.smokingStatus}) directly impacts arterial health.` }
+      { name: 'Blood Pressure', weight: sysBPWeight, color: '#f43f5e', description: `Your systolic reading of ${sysBP} mmHg is a key arterial pressure indicator.` },
+      { name: 'Age', weight: ageWeight, color: '#94a3b8', description: `Arterial compliance typically changes with chronological age.` },
+      { name: 'Smoking', weight: smokingWeight, color: '#f59e0b', description: `Smoking status (${data.smokingStatus}) directly impacts blood vessel elasticity.` }
     ]
   };
 
-  // Heart Disease
-  let heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + (sugarWeight/2) + exerciseWeight;
-  if (data.symptoms.includes('Shortness of Breath') || data.symptoms.includes('Dizziness')) {
+  // Heart Disease Risk Calculation
+  let heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + Math.round(sugarWeight / 2) + exerciseWeight;
+  if (data.symptoms.includes('Shortness of Breath') || data.symptoms.includes('Chest Pain') || data.symptoms.includes('Dizziness')) {
     heartRisk += 15;
   }
   heartRisk = Math.max(5, Math.min(95, heartRisk));
@@ -67,13 +102,18 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
   const heartPrediction: RiskPrediction = {
     riskPercentage: heartRisk,
     riskLevel: getRiskLevel(heartRisk),
-    confidenceScore: 94,
-    primaryInsight: heartRisk > 50 ? "Multiple compounding risk factors detected. Consult a physician." : "Your overall cardiovascular profile is strong.",
+    confidenceScore: 69, // Documented test set accuracy from ML evaluation
+    primaryInsight: heartRisk > 50 
+      ? "Multiple compounding cardiovascular factors detected. Clinical consultation recommended." 
+      : "Overall cardiovascular profile shows stable vital indicators.",
+    recommendation: heartRisk > 50 
+      ? "Schedule a clinical ECG and lipid profile checkup, avoid tobacco, and consult a healthcare professional."
+      : "Maintain a heart-healthy diet, regular walking or cardio, and manage stress.",
     contributingFactors: [
-      { name: 'Blood Pressure', weight: sysBPWeight, color: '#f43f5e', description: `High blood pressure strains the heart over time.` },
-      { name: 'Symptoms', weight: data.symptoms.length > 0 ? 15 : 0, color: '#0ea5e9', description: `Reported symptoms like shortness of breath are heavily weighted.` },
-      { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Regular exercise dramatically protects cardiovascular health.` },
-      { name: 'Smoking', weight: smokingWeight, color: '#f59e0b', description: `Nicotine exposure creates severe long-term cardiac risks.` }
+      { name: 'Blood Pressure', weight: sysBPWeight, color: '#f43f5e', description: `Elevated systolic pressure places additional workload on heart muscles.` },
+      { name: 'Reported Symptoms', weight: data.symptoms.length > 0 ? 15 : 0, color: '#0ea5e9', description: data.symptoms.length > 0 ? `Somatic symptoms (${data.symptoms.join(', ')}) influence cardiovascular scoring.` : "No acute cardiac symptoms reported." },
+      { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Consistent physical activity supports myocardial strength and blood circulation.` },
+      { name: 'Smoking Status', weight: smokingWeight, color: '#f59e0b', description: `Nicotine and tobacco exposure create significant arterial risk.` }
     ]
   };
 

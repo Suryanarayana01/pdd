@@ -75,6 +75,7 @@ object MockAIEngine {
                     val level = obj.getString("riskLevel")
                     val conf = obj.getInt("confidenceScore")
                     val insight = obj.getString("primaryInsight")
+                    val rec = obj.optString("recommendation", "")
                     
                     val factorsArr = obj.getJSONArray("contributingFactors")
                     val factors = mutableListOf<ContributingFactor>()
@@ -92,7 +93,8 @@ object MockAIEngine {
                         riskLevel = level,
                         confidenceScore = conf,
                         primaryInsight = insight,
-                        contributingFactors = factors
+                        contributingFactors = factors,
+                        recommendation = rec
                     )
                 }
 
@@ -132,8 +134,11 @@ object MockAIEngine {
         }
         val exerciseWeight = when (data.exerciseFrequency) {
             "Never" -> 15
+            "Rarely" -> 10
+            "Weekly" -> -5
+            "3–5 times per week", "3-5 times per week", "2–3 times/week" -> -15
             "Daily" -> -20
-            else -> -10
+            else -> 0
         }
 
         var diabetesRisk = 10 + ageWeight + bmiWeight + sugarWeight + exerciseWeight
@@ -142,13 +147,14 @@ object MockAIEngine {
         val diabetesPrediction = RiskPrediction(
             riskPercentage = diabetesRisk,
             riskLevel = getRiskLevel(diabetesRisk),
-            confidenceScore = 92,
+            confidenceScore = 73,
             primaryInsight = if (diabetesRisk > 50) "Elevated blood sugar and BMI are primary drivers." else "Healthy metrics indicate low risk.",
             contributingFactors = listOf(
                 ContributingFactor("Blood Sugar", sugarWeight, "#f43f5e", "Your fasting blood sugar of $bloodSugar mg/dL highly influences this score."),
                 ContributingFactor("BMI", bmiWeight, "#f59e0b", String.format(Locale.US, "Your calculated BMI is %.1f.", bmi)),
                 ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Your exercise frequency (${data.exerciseFrequency}) serves as a modifying factor.")
-            )
+            ),
+            recommendation = if (diabetesRisk > 50) "Adopt a low-glycemic Mediterranean diet, reduce refined carbohydrates, and engage in at least 150 minutes of weekly aerobic exercise." else "Maintain a balanced, nutrient-dense diet and continue regular physical activity to sustain optimal metabolic health."
         )
 
         var htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight
@@ -157,13 +163,14 @@ object MockAIEngine {
         val htnPrediction = RiskPrediction(
             riskPercentage = htnRisk,
             riskLevel = getRiskLevel(htnRisk),
-            confidenceScore = 89,
+            confidenceScore = 74,
             primaryInsight = if (htnRisk > 50) "High systolic pressure and lifestyle factors increase risk." else "Blood pressure is well within normal ranges.",
             contributingFactors = listOf(
                 ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "Your systolic reading of $sysBP mmHg is a major factor."),
                 ContributingFactor("Age", ageWeight, "#94a3b8", "Vascular elasticity typically decreases with age."),
                 ContributingFactor("Smoking", smokingWeight, "#f59e0b", "Smoking status (${data.smokingStatus}) directly impacts arterial health.")
-            )
+            ),
+            recommendation = if (htnRisk > 50) "Reduce dietary sodium intake below 1,500mg/day, engage in daily stress-reduction practices, and monitor blood pressure bi-weekly." else "Maintain low-sodium dietary habits, stay hydrated, and continue routine blood pressure screenings."
         )
 
         var heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + (sugarWeight / 2) + exerciseWeight
@@ -175,14 +182,15 @@ object MockAIEngine {
         val heartPrediction = RiskPrediction(
             riskPercentage = heartRisk,
             riskLevel = getRiskLevel(heartRisk),
-            confidenceScore = 94,
+            confidenceScore = 69,
             primaryInsight = if (heartRisk > 50) "Multiple compounding risk factors detected. Consult a physician." else "Your overall cardiovascular profile is strong.",
             contributingFactors = listOf(
                 ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "High blood pressure strains the heart over time."),
                 ContributingFactor("Symptoms", if (data.symptoms.isNotEmpty()) 15 else 0, "#0ea5e9", "Reported symptoms like shortness of breath are heavily weighted."),
                 ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Regular exercise dramatically protects cardiovascular health."),
                 ContributingFactor("Smoking", smokingWeight, "#f59e0b", "Nicotine exposure creates severe long-term cardiac risks.")
-            )
+            ),
+            recommendation = if (heartRisk > 50) "Schedule a comprehensive cardiovascular screening, adhere to heart-healthy dietary patterns, and eliminate tobacco exposure." else "Continue regular cardiovascular aerobic exercise, eat omega-3 rich foods, and maintain annual check-ups."
         )
 
         val formatter = SimpleDateFormat("MMM d, yyyy", Locale.US)

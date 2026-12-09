@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -44,7 +43,7 @@ fun ProfileScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Settings & Profile",
+                        text = "Patient Profile",
                         fontWeight = FontWeight.Bold,
                         color = DarkNavy
                     )
@@ -102,14 +101,14 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = loggedInUser?.name ?: "User Profile",
+                        text = loggedInUser?.name ?: "Patient Profile",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp,
                         color = DarkNavy
                     )
 
                     Text(
-                        text = loggedInUser?.email ?: "user@meditrust.com",
+                        text = loggedInUser?.email ?: "patient@meditrust.ai",
                         fontSize = 13.sp,
                         color = SlateMedium,
                         modifier = Modifier.padding(top = 2.dp)
@@ -123,13 +122,40 @@ fun ProfileScreen(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "Active Clinical Profile",
+                            text = "ROLE: PATIENT",
                             color = EmeraldAlert,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
+                }
+            }
+
+            // Patient Health Details Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Health Profile Summary",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = DarkNavy
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ProfileDetailRow("Age", if (loggedInUser?.age.isNullOrBlank()) "Not specified" else "${loggedInUser?.age} Years")
+                    HorizontalDivider(color = SlateLight, modifier = Modifier.padding(vertical = 8.dp))
+                    ProfileDetailRow("Gender", loggedInUser?.gender ?: "Not specified")
+                    HorizontalDivider(color = SlateLight, modifier = Modifier.padding(vertical = 8.dp))
+                    ProfileDetailRow("Blood Group", loggedInUser?.bloodGroup ?: "O+")
+                    HorizontalDivider(color = SlateLight, modifier = Modifier.padding(vertical = 8.dp))
+                    ProfileDetailRow("Phone", loggedInUser?.mobile ?: "Not provided")
                 }
             }
 
@@ -142,40 +168,7 @@ fun ProfileScreen(
             ) {
                 Column {
                     ProfileOptionItem(
-                        title = "Health Reminders",
-                        subtitle = "Checkups and medicine alarms",
-                        icon = Icons.Default.Alarm,
-                        iconColor = PrimaryBlue
-                    ) {
-                        navController.navigate(Screen.HealthReminders.route)
-                    }
-
-                    HorizontalDivider(color = SlateLight, modifier = Modifier.padding(horizontal = 16.dp))
-
-                    ProfileOptionItem(
-                        title = "Submit Feedback",
-                        subtitle = "Rate and review app performance",
-                        icon = Icons.Default.Feedback,
-                        iconColor = MedicalTeal
-                    ) {
-                        navController.navigate(Screen.Feedback.route)
-                    }
-
-                    HorizontalDivider(color = SlateLight, modifier = Modifier.padding(horizontal = 16.dp))
-
-                    ProfileOptionItem(
-                        title = "Help & About",
-                        subtitle = "FAQ, purpose and XAI details",
-                        icon = Icons.Default.Help,
-                        iconColor = AmberAlert
-                    ) {
-                        navController.navigate(Screen.HelpAbout.route)
-                    }
-
-                    HorizontalDivider(color = SlateLight, modifier = Modifier.padding(horizontal = 16.dp))
-
-                    ProfileOptionItem(
-                        title = "Privacy Policy",
+                        title = "Privacy & HIPAA Policy",
                         subtitle = "Clinical data usage agreement",
                         icon = Icons.Default.Security,
                         iconColor = SlateMedium
@@ -199,7 +192,7 @@ fun ProfileScreen(
                             healthViewModel.clearUserData()
                             authViewModel.logout()
                             navController.navigate(Screen.Login.route) {
-                                popUpTo(Screen.Dashboard.route) { inclusive = true }
+                                popUpTo(0) { inclusive = true }
                             }
                         }
                         .padding(16.dp),
@@ -256,10 +249,9 @@ fun ProfileScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "MediTrust AI is committed to securing your clinical assessment results. All vitals, systolic/diastolic blood pressure, BMI, and glucose data are held strictly in local encrypted storage. We do not transmit or sell patient diagnostic values to third parties. Predictions are generated via our clinical rules engine locally.",
+                        text = "MediTrust AI is committed to securing your clinical assessment results. All vitals, systolic/diastolic blood pressure, BMI, and glucose data are held strictly in Firestore. We do not transmit or sell patient diagnostic values to third parties.",
                         fontSize = 12.sp,
-                        color = SlateMedium,
-                        style = LocalTextStyle.current.copy(lineHeight = 16.sp)
+                        color = SlateMedium
                     )
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
@@ -273,6 +265,18 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun ProfileDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, fontSize = 13.sp, color = SlateMedium)
+        Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DarkNavy)
     }
 }
 

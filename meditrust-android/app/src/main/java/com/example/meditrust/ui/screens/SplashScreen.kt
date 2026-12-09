@@ -32,15 +32,23 @@ fun SplashScreen(
     navController: NavController,
     authViewModel: AuthViewModel
 ) {
-    val loggedInUser = authViewModel.loggedInUser.value
+    LaunchedEffect(Unit) {
+        // Fast, smooth branded delay
+        delay(500)
 
-    LaunchedEffect(key1 = true) {
-        delay(2000)
-        navController.popBackStack() // Remove splash from backstack
-        if (authViewModel.loggedInUser.value != null) {
-            navController.navigate(Screen.Dashboard.route)
+        val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+        val currentUser = auth.currentUser
+        if (currentUser != null) {
+            // Pre-load user profile in background and transition directly to Dashboard
+            authViewModel.loadFirestoreUserProfile(currentUser.uid, currentUser.email ?: "", currentUser.displayName ?: "")
+            navController.navigate(Screen.Dashboard.route) {
+                popUpTo(Screen.Splash.route) { inclusive = true }
+            }
         } else {
-            navController.navigate(Screen.Login.route)
+            // Transition directly to Login screen without blocking
+            navController.navigate(Screen.Login.route) {
+                popUpTo(Screen.Splash.route) { inclusive = true }
+            }
         }
     }
 

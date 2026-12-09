@@ -4,31 +4,166 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class UserProfile(
-    val name: String,
-    val email: String,
-    val mobile: String,
-    val passwordHash: String
+    val uid: String = "",
+    val name: String = "",
+    val email: String = "",
+    val mobile: String = "",
+    val role: String = "patient",
+    val passwordHash: String = "",
+    val age: String = "",
+    val gender: String = "",
+    val bloodGroup: String = "",
+    val specialization: String = "",
+    val specialty: String = "",
+    val medicalLicenseNumber: String = "",
+    val hospital: String = "",
+    val yearsOfExperience: Int = 0
 ) {
     fun toJsonObject(): JSONObject {
         return JSONObject().apply {
+            put("uid", uid)
             put("name", name)
             put("email", email)
             put("mobile", mobile)
+            put("role", role)
             put("passwordHash", passwordHash)
+            put("age", age)
+            put("gender", gender)
+            put("bloodGroup", bloodGroup)
+            put("specialization", specialization)
+            put("medicalLicenseNumber", medicalLicenseNumber)
+            put("hospital", hospital)
+            put("yearsOfExperience", yearsOfExperience)
         }
     }
 
     companion object {
         fun fromJsonObject(json: JSONObject): UserProfile {
+            val normRole = "patient"
             return UserProfile(
+                uid = json.optString("uid", ""),
                 name = json.optString("name", ""),
                 email = json.optString("email", ""),
                 mobile = json.optString("mobile", ""),
-                passwordHash = json.optString("passwordHash", "")
+                role = normRole,
+                passwordHash = "",
+                age = json.optString("age", ""),
+                gender = json.optString("gender", ""),
+                bloodGroup = json.optString("bloodGroup", ""),
+                specialization = json.optString("specialization", ""),
+                specialty = json.optString("specialty", json.optString("specialization", "")),
+                medicalLicenseNumber = json.optString("medicalLicenseNumber", json.optString("licenseNumber", "")),
+                hospital = json.optString("hospital", ""),
+                yearsOfExperience = json.optInt("yearsOfExperience", 0)
             )
         }
     }
 }
+
+data class DoctorProfile(
+    val uid: String = "",
+    val doctorId: String = uid,
+    val name: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val specialization: String = "General Medicine",
+    val specialty: String = "General Medicine",
+    val qualification: String = "MBBS, MD",
+    val experience: String = "5 Yrs",
+    val yearsOfExperience: Int = 5,
+    val medicalLicenseNumber: String = "MED-VERIFIED",
+    val hospital: String = "MediTrust Healthcare Network",
+    val location: String = "MediTrust Healthcare Network",
+    val profileImage: String = "",
+    val availability: String = "Mon - Sat, 09:00 AM - 05:00 PM",
+    val isAvailable: Boolean = true,
+    val isActive: Boolean = true,
+    val gender: String = "Doctor",
+    val role: String = "doctor",
+    val rating: Double = 4.9,
+    val reviews: Int = 25,
+    val fee: Int = 800,
+    val createdAt: String = ""
+)
+
+data class PatientProfile(
+    val uid: String = "",
+    val name: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val age: String = "",
+    val gender: String = "",
+    val bloodGroup: String = "",
+    val role: String = "patient"
+)
+
+data class Appointment(
+    val id: String = "",
+    val appointmentId: String = id,
+    val doctorId: String = "",
+    val doctorName: String = "",
+    val doctorSpecialization: String = "General Medicine",
+    val doctorHospital: String = "MediTrust Healthcare Network",
+    val patientId: String = "",
+    val patientName: String = "",
+    val patientEmail: String = "",
+    val patientPhone: String = "",
+    val patientAge: String = "30",
+    val patientGender: String = "Patient",
+    val patientBloodType: String = "O+",
+    val date: String = "Today",
+    val startTime: String = "10:00 AM",
+    val endTime: String = "10:30 AM",
+    val appointmentDate: String = date,
+    val appointmentTime: String = startTime,
+    val reason: String = "Consultation Request",
+    val notes: String = "",
+    val type: String = "Video",
+    val status: String = "PENDING", // PENDING, CONFIRMED, REJECTED, COMPLETED, CANCELLED
+    val meetingId: String = "",
+    val meetingLink: String = "",
+    val callStartedAt: String = "",
+    val callEndedAt: String = "",
+    val durationMinutes: Int = 0,
+    val recommendation: String = "",
+    val prescriptionNotes: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = ""
+)
+
+data class DoctorPatientRelation(
+    val id: String = "",
+    val doctorId: String = "",
+    val doctorName: String = "",
+    val doctorSpecialization: String = "General Medicine",
+    val doctorHospital: String = "MediTrust Healthcare Network",
+    val patientId: String = "",
+    val patientName: String = "",
+    val patientEmail: String = "",
+    val patientPhone: String = "",
+    val patientAge: String = "",
+    val patientGender: String = "",
+    val patientBloodType: String = "O+",
+    val symptoms: List<String> = emptyList(),
+    val predictionName: String = "",
+    val predictionProbability: Int = 50,
+    val reason: String = "",
+    val appointmentDate: String = "Today",
+    val appointmentTime: String = "10:00 AM",
+    val type: String = "Video",
+    val status: String = "pending",
+    val meetingId: String = "",
+    val meetingLink: String = "",
+    val recommendation: String = "",
+    val prescriptionNotes: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = ""
+)
+
+data class TimeSlot(
+    val time: String,
+    val isBooked: Boolean = false
+)
 
 data class AssessmentData(
     val age: String,
@@ -110,11 +245,12 @@ data class ContributingFactor(
 }
 
 data class RiskPrediction(
-    val riskPercentage: Int,
-    val riskLevel: String,
-    val confidenceScore: Int,
-    val primaryInsight: String,
-    val contributingFactors: List<ContributingFactor>
+    val riskPercentage: Int = 0,
+    val riskLevel: String = "Low",
+    val confidenceScore: Int = 0,
+    val primaryInsight: String = "",
+    val contributingFactors: List<ContributingFactor> = emptyList(),
+    val recommendation: String = ""
 ) {
     fun toJsonObject(): JSONObject {
         return JSONObject().apply {
@@ -122,6 +258,7 @@ data class RiskPrediction(
             put("riskLevel", riskLevel)
             put("confidenceScore", confidenceScore)
             put("primaryInsight", primaryInsight)
+            put("recommendation", recommendation)
             val factorsArray = JSONArray()
             contributingFactors.forEach { factorsArray.put(it.toJsonObject()) }
             put("contributingFactors", factorsArray)
@@ -142,7 +279,8 @@ data class RiskPrediction(
                 riskLevel = json.optString("riskLevel", "Low"),
                 confidenceScore = json.optInt("confidenceScore", 0),
                 primaryInsight = json.optString("primaryInsight", ""),
-                contributingFactors = factorsList
+                contributingFactors = factorsList,
+                recommendation = json.optString("recommendation", "")
             )
         }
     }

@@ -5,3 +5,7 @@ plugins {
 
     id("com.google.gms.google-services") version "4.5.0" apply false
 }
+
+allprojects {
+    layout.buildDirectory.set(file("C:/Users/sunny/.gradle_builds/meditrust/${project.name}"))
+}

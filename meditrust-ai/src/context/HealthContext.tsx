@@ -1,14 +1,17 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from './AuthContext';
+import { doc, setDoc, getDocs, collection, query, where } from 'firebase/firestore';
+import { db } from '../firebase';
+import { STORAGE_KEYS } from '../utils/authStorage';
 
 export interface AssessmentData {
-  age: number | '';
+  age: number | string;
   gender: string;
-  height: number | '';
-  weight: number | '';
+  height: number | string;
+  weight: number | string;
   bloodPressure: string;
-  bloodSugar: number | '';
-  heartRate: number | '';
+  bloodSugar: number | string;
+  heartRate: number | string;
   smokingStatus: string;
   exerciseFrequency: string;
   symptoms: string[];
@@ -18,65 +21,43 @@ export interface RiskPrediction {
   riskPercentage: number;
   riskLevel: 'Low' | 'Medium' | 'High';
   confidenceScore: number;
-  contributingFactors: { name: string; weight: number; color: string; description: string }[];
   primaryInsight: string;
+  recommendation?: string;
+  contributingFactors: {
+    name: string;
+    weight: number;
+    color: string;
+    description: string;
+  }[];
 }
 
 export interface PredictionResults {
   diabetes: RiskPrediction;
   hypertension: RiskPrediction;
   heartDisease: RiskPrediction;
-  dateGenerated: string;
+  dateGenerated?: string;
+  disclaimer?: string;
 }
 
-export interface Doctor {
+export interface HealthAssessmentRecord {
   id: string;
-  name: string;
-  specialty: string;
-  rating: number;
-  reviews: number;
-  experience: string;
-  fee: number;
-  online: boolean;
-  avatar: string;
-  bio: string;
+  userId: string;
+  userEmail: string;
+  createdAt: string;
+  dateFormatted: string;
+  assessmentData: AssessmentData;
+  predictionResults: PredictionResults;
+  bmi: number;
 }
 
-export interface ConsultationRequest {
+export interface HealthReminder {
   id: string;
-  patientName: string;
-  patientEmail: string;
-  age: number;
-  gender: string;
-  symptoms: string[];
-  predictionName: string;
-  predictionProbability: number;
-  reportedNotes: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
-  recommendation?: string;
-  prescriptionNotes?: string;
-  dateGenerated: string;
-}
-
-export interface Appointment {
-  id: string;
-  doctorId: string;
-  doctorName: string;
-  patientName: string;
-  patientEmail: string;
-  date: string;
+  title: string;
   time: string;
-  type: 'Video' | 'Chat';
-  status: 'Upcoming' | 'Completed' | 'Cancelled';
-}
-
-export interface ChatMessage {
-  id: string;
-  consultationId: string;
-  sender: 'patient' | 'doctor';
-  text: string;
-  timestamp: string;
-  attachment?: string;
+  type: 'Medication' | 'Measurement' | 'Exercise' | 'Consultation';
+  completed: boolean;
+  date?: string;
+  dosage?: string;
 }
 
 export interface NotificationItem {
@@ -89,16 +70,6 @@ export interface NotificationItem {
   read: boolean;
 }
 
-export interface HealthReminder {
-  id: string;
-  title: string;
-  type: 'Medicine' | 'Exercise' | 'Health assessment' | 'Doctor appointment' | 'Blood pressure check' | 'Blood sugar check';
-  date: string;
-  time: string;
-  repeat: 'None' | 'Daily' | 'Weekly';
-  active: boolean;
-}
-
 interface HealthContextType {
   assessmentData: AssessmentData | null;
   setAssessmentData: (data: AssessmentData) => void;
@@ -106,24 +77,19 @@ interface HealthContextType {
   setPredictionResults: (results: PredictionResults) => void;
   predictionHistory: PredictionResults[];
   addPredictionToHistory: (results: PredictionResults) => void;
-  
-  doctors: Doctor[];
-  consultationRequests: ConsultationRequest[];
-  appointments: Appointment[];
-  chatMessages: ChatMessage[];
+
+  // Unified Assessment & Prediction Records
+  assessmentRecords: HealthAssessmentRecord[];
+  activeRecord: HealthAssessmentRecord | null;
+  selectAssessmentRecord: (record: HealthAssessmentRecord) => void;
+  saveAssessmentAndPrediction: (data: AssessmentData, results: PredictionResults) => Promise<HealthAssessmentRecord>;
+
   reminders: HealthReminder[];
   notifications: NotificationItem[];
-  
-  addConsultationRequest: (request: Omit<ConsultationRequest, 'id' | 'status' | 'dateGenerated'>) => void;
-  updateConsultationRequest: (id: string, status: 'Approved' | 'Rejected', recommendation: string, prescriptionNotes: string) => void;
-  bookAppointment: (appointment: Omit<Appointment, 'id' | 'status'>) => void;
-  sendChatMessage: (consultationId: string, sender: 'patient' | 'doctor', text: string) => void;
-  
   addReminder: (reminder: Omit<HealthReminder, 'id'>) => void;
   toggleReminder: (id: string) => void;
   deleteReminder: (id: string) => void;
   updateReminder: (id: string, updatedFields: Partial<HealthReminder>) => void;
-  
   addNotification: (title: string, description: string, type: NotificationItem['type'], severity: NotificationItem['severity']) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -132,305 +98,337 @@ interface HealthContextType {
 
 const HealthContext = createContext<HealthContextType | undefined>(undefined);
 
-const DEFAULT_DOCTORS: Doctor[] = [
-  {
-    id: 'dr_anika',
-    name: 'Dr. Anika Verma',
-    specialty: 'Neurologist',
-    rating: 4.9,
-    reviews: 124,
-    experience: '12 Yrs',
-    fee: 1000,
-    online: true,
-    avatar: 'https://i.pravatar.cc/150?u=dr_anika',
-    bio: 'Dr. Anika Verma is a leading neurologist specializing in cognitive disorders and headache management, with over 12 years of experience at top neurological clinics.'
-  },
-  {
-    id: 'dr_rajesh',
-    name: 'Dr. Rajesh Kumar',
-    specialty: 'Cardiologist',
-    rating: 4.8,
-    reviews: 89,
-    experience: '15 Yrs',
-    fee: 1200,
-    online: true,
-    avatar: 'https://i.pravatar.cc/150?u=dr_rajesh',
-    bio: 'Dr. Rajesh Kumar has extensive experience in cardiovascular health, lipid management, and clinical cardiology. He has practiced internationally for over 15 years.'
-  },
-  {
-    id: 'dr_sarah',
-    name: 'Dr. Sarah Lee',
-    specialty: 'General Physician',
-    rating: 4.7,
-    reviews: 210,
-    experience: '8 Yrs',
-    fee: 800,
-    online: false,
-    avatar: 'https://i.pravatar.cc/150?u=dr_sarah',
-    bio: 'Dr. Sarah Lee is a dedicated family physician passionate about preventative medicine, digital therapeutics, and primary diagnostic checkups.'
-  }
-];
-
 export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
-  
+
   const [assessmentData, setAssessmentDataState] = useState<AssessmentData | null>(null);
   const [predictionResults, setPredictionResultsState] = useState<PredictionResults | null>(null);
   const [predictionHistory, setPredictionHistoryState] = useState<PredictionResults[]>([]);
-  
-  const [doctors] = useState<Doctor[]>(DEFAULT_DOCTORS);
-  
-  // Shared database keys in localStorage
-  const [consultationRequests, setConsultationRequests] = useState<ConsultationRequest[]>(() => {
-    const saved = localStorage.getItem('medi_global_consultation_requests');
-    return saved ? JSON.parse(saved) : [];
-  });
-  
-  const [appointments, setAppointments] = useState<Appointment[]>(() => {
-    const saved = localStorage.getItem('medi_global_appointments');
-    return saved ? JSON.parse(saved) : [];
-  });
-  
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
-    const saved = localStorage.getItem('medi_global_chat_messages');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [assessmentRecords, setAssessmentRecords] = useState<HealthAssessmentRecord[]>([]);
+  const [activeRecord, setActiveRecord] = useState<HealthAssessmentRecord | null>(null);
 
   // User-isolated states
   const [reminders, setReminders] = useState<HealthReminder[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
-  // Synchronize dynamic states when user changes
+  // 1. Sync User-Isolated Data from Local Storage and Cloud Firestore
   useEffect(() => {
-    if (user) {
-      const email = user.email.toLowerCase();
-      
-      // Load user-isolated assessment, prediction results, prediction history
-      try {
-        const savedAssessment = localStorage.getItem(`medi_assessment_${email}`);
-        setAssessmentDataState(savedAssessment ? JSON.parse(savedAssessment) : null);
-      } catch {
-        setAssessmentDataState(null);
-      }
-
-      try {
-        const savedPredictions = localStorage.getItem(`medi_predictions_${email}`);
-        setPredictionResultsState(savedPredictions ? JSON.parse(savedPredictions) : null);
-      } catch {
-        setPredictionResultsState(null);
-      }
-
-      try {
-        const savedHistory = localStorage.getItem(`medi_history_${email}`);
-        setPredictionHistoryState(savedHistory ? JSON.parse(savedHistory) : []);
-      } catch {
-        setPredictionHistoryState([]);
-      }
-
-      // Load user-isolated reminders
-      try {
-        const savedReminders = localStorage.getItem(`medi_reminders_${email}`);
-        setReminders(savedReminders ? JSON.parse(savedReminders) : []);
-      } catch {
-        setReminders([]);
-      }
-
-      // Load user-isolated notifications
-      try {
-        const savedNotifications = localStorage.getItem(`medi_notifications_${email}`);
-        setNotifications(savedNotifications ? JSON.parse(savedNotifications) : []);
-      } catch {
-        setNotifications([]);
-      }
-    } else {
+    if (!user || !user.email) {
       setAssessmentDataState(null);
       setPredictionResultsState(null);
       setPredictionHistoryState([]);
+      setAssessmentRecords([]);
+      setActiveRecord(null);
       setReminders([]);
       setNotifications([]);
+      return;
     }
+
+    const email = user.email.toLowerCase().trim();
+
+    // Load from user-isolated local storage first
+    try {
+      const storedData = localStorage.getItem(STORAGE_KEYS.assessmentKey(email));
+      if (storedData) setAssessmentDataState(JSON.parse(storedData));
+
+      const storedResults = localStorage.getItem(STORAGE_KEYS.predictionsKey(email));
+      if (storedResults) setPredictionResultsState(JSON.parse(storedResults));
+
+      const storedHistory = localStorage.getItem(STORAGE_KEYS.historyKey(email));
+      if (storedHistory) setPredictionHistoryState(JSON.parse(storedHistory));
+
+      const storedRecords = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
+      if (storedRecords) {
+        const parsedRecords: HealthAssessmentRecord[] = JSON.parse(storedRecords);
+        setAssessmentRecords(parsedRecords);
+        if (parsedRecords.length > 0 && !activeRecord) {
+          setActiveRecord(parsedRecords[0]);
+          if (!storedData) setAssessmentDataState(parsedRecords[0].assessmentData);
+          if (!storedResults) setPredictionResultsState(parsedRecords[0].predictionResults);
+        }
+      }
+
+      const storedReminders = localStorage.getItem(STORAGE_KEYS.remindersKey(email));
+      if (storedReminders) setReminders(JSON.parse(storedReminders));
+
+      const storedNotifs = localStorage.getItem(STORAGE_KEYS.notificationsKey(email));
+      if (storedNotifs) setNotifications(JSON.parse(storedNotifs));
+    } catch (e) {
+      console.warn('[MediTrust AI] Local storage initialization note:', e);
+    }
+
+    // Load Assessments from Cloud Firestore
+    const loadFirestoreAssessments = async () => {
+      try {
+        const assessmentsRef = collection(db, 'assessments');
+        const q = query(assessmentsRef, where('userId', '==', user.uid));
+        const querySnapshot = await getDocs(q);
+
+        const cloudRecords: HealthAssessmentRecord[] = [];
+        querySnapshot.forEach((docSnap) => {
+          const data = docSnap.data() as HealthAssessmentRecord;
+          cloudRecords.push(data);
+        });
+
+        // Also check user subcollection
+        try {
+          const userAssessmentsRef = collection(db, 'users', user.uid, 'assessments');
+          const subSnapshot = await getDocs(userAssessmentsRef);
+          subSnapshot.forEach((docSnap) => {
+            const data = docSnap.data() as HealthAssessmentRecord;
+            if (!cloudRecords.some(r => r.id === data.id)) {
+              cloudRecords.push(data);
+            }
+          });
+        } catch {
+          // Subcollection fallback
+        }
+
+        if (cloudRecords.length > 0) {
+          // Sort descending by date
+          cloudRecords.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+          setAssessmentRecords(prev => {
+            const merged = [...cloudRecords];
+            prev.forEach(p => {
+              if (!merged.some(m => m.id === p.id)) {
+                merged.push(p);
+              }
+            });
+            merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+            return merged;
+          });
+
+          setActiveRecord(cloudRecords[0]);
+          setAssessmentDataState(cloudRecords[0].assessmentData);
+          setPredictionResultsState(cloudRecords[0].predictionResults);
+          setPredictionHistoryState(cloudRecords.map(r => r.predictionResults));
+
+          // Sync to localStorage
+          try {
+            localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(cloudRecords));
+            localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(cloudRecords[0].assessmentData));
+            localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(cloudRecords[0].predictionResults));
+            localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify(cloudRecords.map(r => r.predictionResults)));
+          } catch {
+            // LocalStorage fallback
+          }
+        }
+      } catch (err) {
+        console.warn('[MediTrust AI] Firestore assessments fetch note:', err);
+      }
+    };
+
+    loadFirestoreAssessments();
   }, [user]);
-
-  // Sync shared lists to localStorage
-  useEffect(() => {
-    localStorage.setItem('medi_global_consultation_requests', JSON.stringify(consultationRequests));
-  }, [consultationRequests]);
-
-  useEffect(() => {
-    localStorage.setItem('medi_global_appointments', JSON.stringify(appointments));
-  }, [appointments]);
-
-  useEffect(() => {
-    localStorage.setItem('medi_global_chat_messages', JSON.stringify(chatMessages));
-  }, [chatMessages]);
 
   const setAssessmentData = (data: AssessmentData) => {
     setAssessmentDataState(data);
-    if (user) {
-      localStorage.setItem(`medi_assessment_${user.email.toLowerCase()}`, JSON.stringify(data));
+    if (user?.email) {
+      localStorage.setItem(STORAGE_KEYS.assessmentKey(user.email), JSON.stringify(data));
     }
   };
 
   const setPredictionResults = (results: PredictionResults) => {
     setPredictionResultsState(results);
-    if (user) {
-      localStorage.setItem(`medi_predictions_${user.email.toLowerCase()}`, JSON.stringify(results));
+    if (user?.email) {
+      localStorage.setItem(STORAGE_KEYS.predictionsKey(user.email), JSON.stringify(results));
     }
   };
 
   const addPredictionToHistory = (results: PredictionResults) => {
     setPredictionHistoryState(prev => {
       const updated = [results, ...prev];
-      if (user) {
-        localStorage.setItem(`medi_history_${user.email.toLowerCase()}`, JSON.stringify(updated));
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.historyKey(user.email), JSON.stringify(updated));
       }
       return updated;
     });
   };
 
-  const addConsultationRequest = (request: Omit<ConsultationRequest, 'id' | 'status' | 'dateGenerated'>) => {
-    const newReq: ConsultationRequest = {
-      ...request,
-      id: `req_${Date.now()}`,
-      status: 'Pending',
-      dateGenerated: new Date().toLocaleDateString()
-    };
-    setConsultationRequests(prev => [newReq, ...prev]);
+  const selectAssessmentRecord = (record: HealthAssessmentRecord) => {
+    setActiveRecord(record);
+    setAssessmentDataState(record.assessmentData);
+    setPredictionResultsState(record.predictionResults);
   };
 
-  const updateConsultationRequest = (id: string, status: 'Approved' | 'Rejected', recommendation: string, prescriptionNotes: string) => {
-    setConsultationRequests(prev =>
-      prev.map(req =>
-        req.id === id
-          ? { ...req, status, recommendation, prescriptionNotes }
-          : req
-      )
+  const saveAssessmentAndPrediction = async (
+    data: AssessmentData, 
+    results: PredictionResults
+  ): Promise<HealthAssessmentRecord> => {
+    const heightCm = Number(data.height) || 170;
+    const weightKg = Number(data.weight) || 70;
+    const bmi = heightCm > 0 ? Number((weightKg / Math.pow(heightCm / 100, 2)).toFixed(1)) : 22.0;
+
+    const recordId = `assessment_${user?.uid || 'patient'}_${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    const dateFormatted = new Date().toLocaleDateString('en-US', { 
+      year: 'numeric', 
+      month: 'short', 
+      day: 'numeric',
+      hour: '2-digit', 
+      minute: '2-digit' 
+    });
+
+    const newRecord: HealthAssessmentRecord = {
+      id: recordId,
+      userId: user?.uid || 'guest_patient',
+      userEmail: user?.email || '',
+      createdAt: nowIso,
+      dateFormatted,
+      assessmentData: data,
+      predictionResults: results,
+      bmi
+    };
+
+    // 1. Update React states
+    setActiveRecord(newRecord);
+    setAssessmentDataState(data);
+    setPredictionResultsState(results);
+    setPredictionHistoryState(prev => [results, ...prev]);
+    setAssessmentRecords(prev => [newRecord, ...prev.filter(r => r.id !== recordId)]);
+
+    // 2. Persist to user-isolated localStorage
+    if (user?.email) {
+      const email = user.email.toLowerCase();
+      try {
+        localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(data));
+        localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(results));
+        
+        const existingStored = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
+        const list: HealthAssessmentRecord[] = existingStored ? JSON.parse(existingStored) : [];
+        const filtered = list.filter(r => r.id !== recordId);
+        filtered.unshift(newRecord);
+        localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(filtered));
+        localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify([results, ...predictionHistory]));
+      } catch (err) {
+        console.warn("[MediTrust AI] Local storage write notice:", err);
+      }
+    }
+
+    // 3. Persist to Firebase Firestore if authenticated
+    if (user && user.uid) {
+      try {
+        // Save to top-level assessments collection
+        await setDoc(doc(db, 'assessments', recordId), newRecord);
+        // Also save to user subcollection for security rule isolation
+        await setDoc(doc(db, 'users', user.uid, 'assessments', recordId), newRecord);
+      } catch (err) {
+        console.warn("[MediTrust AI] Firestore assessment write notice:", err);
+      }
+    }
+
+    // 4. Send Notifications
+    addNotification(
+      'Assessment Completed',
+      `Your health assessment was recorded successfully with BMI of ${bmi} kg/m².`,
+      'assessment',
+      'success'
     );
+    addNotification(
+      'AI Risk Prediction Ready',
+      `Risk levels calculated: Diabetes (${results.diabetes.riskLevel}), Hypertension (${results.hypertension.riskLevel}), Heart Disease (${results.heartDisease.riskLevel}).`,
+      'prediction',
+      'info'
+    );
+
+    return newRecord;
   };
 
-  const bookAppointment = (appointment: Omit<Appointment, 'id' | 'status'>) => {
-    const newApt: Appointment = {
-      ...appointment,
-      id: `apt_${Date.now()}`,
-      status: 'Upcoming'
-    };
-    setAppointments(prev => [newApt, ...prev]);
-  };
-
-  const sendChatMessage = (consultationId: string, sender: 'patient' | 'doctor', text: string) => {
-    const newMsg: ChatMessage = {
-      id: `msg_${Date.now()}`,
-      consultationId,
-      sender,
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    setChatMessages(prev => [...prev, newMsg]);
-  };
-
-  // Reminders Actions
-  const addReminder = (rem: Omit<HealthReminder, 'id'>) => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
-    const newRem: HealthReminder = {
-      ...rem,
+  const addReminder = (reminder: Omit<HealthReminder, 'id'>) => {
+    const newReminder: HealthReminder = {
+      ...reminder,
       id: `rem_${Date.now()}`
     };
     setReminders(prev => {
-      const updated = [...prev, newRem];
-      localStorage.setItem(`medi_reminders_${email}`, JSON.stringify(updated));
+      const updated = [...prev, newReminder];
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
-    
-    // Auto-notify reminder created
-    addNotification(
-      'Health Reminder Created',
-      `You will be notified for "${rem.title}" at ${rem.time}.`,
-      'reminder',
-      'info'
-    );
   };
 
   const toggleReminder = (id: string) => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     setReminders(prev => {
-      const updated = prev.map(r => r.id === id ? { ...r, active: !r.active } : r);
-      localStorage.setItem(`medi_reminders_${email}`, JSON.stringify(updated));
+      const updated = prev.map(r => r.id === id ? { ...r, completed: !r.completed } : r);
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
   };
 
   const deleteReminder = (id: string) => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     setReminders(prev => {
       const updated = prev.filter(r => r.id !== id);
-      localStorage.setItem(`medi_reminders_${email}`, JSON.stringify(updated));
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
   };
 
   const updateReminder = (id: string, updatedFields: Partial<HealthReminder>) => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     setReminders(prev => {
       const updated = prev.map(r => r.id === id ? { ...r, ...updatedFields } : r);
-      localStorage.setItem(`medi_reminders_${email}`, JSON.stringify(updated));
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
   };
 
-  // Notifications Actions (isolated per user)
-  const addNotification = (
-    title: string, 
-    description: string, 
-    type: NotificationItem['type'], 
+  const addNotification = useCallback((
+    title: string,
+    description: string,
+    type: NotificationItem['type'],
     severity: NotificationItem['severity']
   ) => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     const newNotif: NotificationItem = {
-      id: `notif_${Date.now()}`,
+      id: `notif_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
       title,
       description,
       type,
       severity,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: 'Just now',
       read: false
     };
+
     setNotifications(prev => {
       const updated = [newNotif, ...prev];
-      localStorage.setItem(`medi_notifications_${email}`, JSON.stringify(updated));
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
-  };
+  }, [user]);
 
   const markNotificationRead = (id: string) => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     setNotifications(prev => {
       const updated = prev.map(n => n.id === id ? { ...n, read: true } : n);
-      localStorage.setItem(`medi_notifications_${email}`, JSON.stringify(updated));
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
   };
 
   const markAllNotificationsRead = () => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     setNotifications(prev => {
       const updated = prev.map(n => ({ ...n, read: true }));
-      localStorage.setItem(`medi_notifications_${email}`, JSON.stringify(updated));
+      if (user?.email) {
+        localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
+      }
       return updated;
     });
   };
 
   const clearNotifications = () => {
-    if (!user) return;
-    const email = user.email.toLowerCase();
     setNotifications([]);
-    localStorage.setItem(`medi_notifications_${email}`, JSON.stringify([]));
+    if (user?.email) {
+      localStorage.removeItem(STORAGE_KEYS.notificationsKey(user.email));
+    }
   };
 
   return (
@@ -441,16 +439,12 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPredictionResults,
       predictionHistory,
       addPredictionToHistory,
-      doctors,
-      consultationRequests,
-      appointments,
-      chatMessages,
+      assessmentRecords,
+      activeRecord,
+      selectAssessmentRecord,
+      saveAssessmentAndPrediction,
       reminders,
       notifications,
-      addConsultationRequest,
-      updateConsultationRequest,
-      bookAppointment,
-      sendChatMessage,
       addReminder,
       toggleReminder,
       deleteReminder,

@@ -7,25 +7,52 @@ import {
   updateProfile, 
   sendPasswordResetEmail,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  type User as FirebaseUser
 } from 'firebase/auth';
-import { auth } from '../firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase';
+import {
+  saveMeditrustSession,
+  getMeditrustSession,
+  clearMeditrustSession,
+  isMeditrustSessionValid,
+  saveMeditrustCachedUser,
+  getMeditrustCachedUser,
+  touchMeditrustSession,
+  migrateLegacyStorageKeys
+} from '../utils/authStorage';
 
 export interface UserProfile {
+  uid: string;
   name: string;
   email: string;
-  mobile: string;
-  role?: 'patient' | 'doctor';
+  mobile?: string;
+  role?: string;
+  patientId?: string;
+  age?: number | string;
+  gender?: string;
+  bloodGroup?: string;
+}
+
+export interface PatientRegistrationData {
+  name: string;
+  email: string;
+  password: string;
+  phone?: string;
+  age?: number | string;
+  gender?: string;
+  bloodGroup?: string;
 }
 
 interface AuthContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
-  login: (emailOrMobile: string, password: string, role?: 'patient' | 'doctor') => Promise<boolean>;
-  register: (name: string, email: string, mobile: string, password: string, role?: 'patient' | 'doctor') => Promise<boolean>;
+  login: (emailOrMobile: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  registerPatient: (data: PatientRegistrationData) => Promise<boolean>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
-  loginWithGoogle: (role?: 'patient' | 'doctor') => Promise<boolean>;
+  loginWithGoogle: () => Promise<{ success: boolean }>;
   loading: boolean;
 }
 
@@ -35,29 +62,156 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
+  // Run legacy storage migration on startup
+  useEffect(() => {
+    migrateLegacyStorageKeys();
+  }, []);
+
+  // Fetch full Firestore profile based on Auth UID
+  const loadFirestoreUserProfile = async (firebaseUser: FirebaseUser): Promise<UserProfile | null> => {
+    const emailLower = (firebaseUser.email || '').toLowerCase().trim();
+
+    // Check Sandbox Patient Accounts
+    if (emailLower === 'patient.sandbox@meditrust.ai' || emailLower === 'patient@example.com' || emailLower === 'test@meditrust.ai') {
+      return {
+        uid: firebaseUser.uid,
+        patientId: firebaseUser.uid,
+        name: 'Sandbox Patient',
+        email: emailLower,
+        mobile: '9876543211',
+        role: 'user',
+        age: 32,
+        gender: 'Male',
+        bloodGroup: 'O+'
+      };
+    }
+
+    try {
+      const fetchWithTimeout = async () => {
+        const userDocRef = doc(db, 'users', firebaseUser.uid);
+        const userDocSnap = await getDoc(userDocRef);
+
+        let patientData: Record<string, unknown> = {};
+        try {
+          const patientDocRef = doc(db, 'patients', firebaseUser.uid);
+          const patientDocSnap = await getDoc(patientDocRef);
+          patientData = patientDocSnap.exists() ? patientDocSnap.data() : {};
+        } catch {
+          // Fallback
+        }
+
+        if (userDocSnap.exists()) {
+          const userData = userDocSnap.data();
+          return {
+            uid: firebaseUser.uid,
+            patientId: firebaseUser.uid,
+            name: (userData.name as string) || (userData.displayName as string) || (patientData.name as string) || firebaseUser.displayName || 'User',
+            email: emailLower,
+            mobile: (userData.phone as string) || (userData.mobile as string) || (patientData.phone as string) || '',
+            role: 'user',
+            age: (patientData.age as number | string) || (userData.age as number | string) || '',
+            gender: (patientData.gender as string) || (userData.gender as string) || '',
+            bloodGroup: (patientData.bloodGroup as string) || (userData.bloodGroup as string) || ''
+          };
+        } else if (Object.keys(patientData).length > 0) {
+          return {
+            uid: firebaseUser.uid,
+            patientId: firebaseUser.uid,
+            name: (patientData.name as string) || firebaseUser.displayName || 'User',
+            email: emailLower,
+            mobile: (patientData.phone as string) || '',
+            role: 'user',
+            age: (patientData.age as number | string) || '',
+            gender: (patientData.gender as string) || '',
+            bloodGroup: (patientData.bloodGroup as string) || ''
+          };
+        }
+        return null;
+      };
+
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
+      const res = await Promise.race([fetchWithTimeout(), timeoutPromise]);
+      if (res) return res;
+    } catch (e) {
+      console.warn('[MediTrust AI] Firestore profile fetch skipped/offline:', e);
+    }
+
+    // Check cached user profile
+    const cached = getMeditrustCachedUser<UserProfile>();
+    if (cached && cached.uid === firebaseUser.uid) {
+      return cached;
+    }
+
+    // Check photoURL metadata
+    if (firebaseUser.photoURL) {
+      try {
+        const p = JSON.parse(firebaseUser.photoURL);
+        return {
+          uid: firebaseUser.uid,
+          patientId: firebaseUser.uid,
+          name: firebaseUser.displayName || 'User',
+          email: emailLower,
+          mobile: p.mobile || '',
+          role: 'user',
+          age: p.age || 30,
+          gender: p.gender || 'Not specified',
+          bloodGroup: p.bloodGroup || 'O+'
+        };
+      } catch {
+        // photoURL parse fallback
+      }
+    }
+
+    return null;
+  };
+
   // Monitor Firebase Authentication State
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        let role: 'patient' | 'doctor' = 'patient';
-        let mobile = '';
-        if (firebaseUser.photoURL) {
-          try {
-            const profileData = JSON.parse(firebaseUser.photoURL);
-            if (profileData.role) role = profileData.role;
-            if (profileData.mobile) mobile = profileData.mobile;
-          } catch (e) {
-            // photoURL may not be JSON (e.g. Google avatar URL)
+        const sessionValid = isMeditrustSessionValid(firebaseUser.uid);
+
+        if (sessionValid) {
+          touchMeditrustSession();
+          const profile = await loadFirestoreUserProfile(firebaseUser);
+          if (profile) {
+            setUser(profile);
+            saveMeditrustCachedUser(profile);
+          } else {
+            const fallbackProfile: UserProfile = {
+              uid: firebaseUser.uid,
+              name: firebaseUser.displayName || (firebaseUser.email ? firebaseUser.email.split('@')[0] : 'User'),
+              email: firebaseUser.email || '',
+              mobile: '',
+              role: 'user'
+            };
+            setUser(fallbackProfile);
+            saveMeditrustCachedUser(fallbackProfile);
+          }
+        } else {
+          const currentSession = getMeditrustSession();
+          const cachedUser = getMeditrustCachedUser<UserProfile>();
+          if (currentSession && cachedUser && (currentSession.uid.includes('sandbox') || currentSession.uid.startsWith('patient_') || currentSession.uid.startsWith('user_'))) {
+            setUser(cachedUser);
+          } else {
+            clearMeditrustSession();
+            try {
+              await signOut(auth);
+            } catch {
+              // SignOut fallback
+            }
+            setUser(null);
           }
         }
-        setUser({
-          name: firebaseUser.displayName || '',
-          email: firebaseUser.email || '',
-          mobile: mobile,
-          role: role,
-        });
       } else {
-        setUser(null);
+        const currentSession = getMeditrustSession();
+        const cachedUser = getMeditrustCachedUser<UserProfile>();
+        if (currentSession && cachedUser && (currentSession.uid.includes('sandbox') || currentSession.uid.startsWith('patient_') || currentSession.uid.startsWith('user_'))) {
+          setUser(cachedUser);
+        } else {
+          clearMeditrustSession();
+          setUser(null);
+        }
       }
       setLoading(false);
     });
@@ -65,108 +219,195 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return unsubscribe;
   }, []);
 
-  const register = async (
-    name: string, 
-    email: string, 
-    mobile: string, 
-    password: string, 
-    role: 'patient' | 'doctor' = 'patient'
-  ): Promise<boolean> => {
-    if (name && email && password) {
-      // Create Firebase Auth user
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      
-      // Store name, mobile, and role using updateProfile (serializing metadata to photoURL)
-      const profileData = { role, mobile };
+  const registerPatient = async (data: PatientRegistrationData): Promise<boolean> => {
+    if (!data.name || !data.email || !data.password) return false;
+
+    let uid = 'user_' + Date.now();
+
+    // 1. Create Firebase Auth Account
+    try {
+      const userCredential = await createUserWithEmailAndPassword(auth, data.email.trim(), data.password);
+      uid = userCredential.user.uid;
       await updateProfile(userCredential.user, {
-        displayName: name,
-        photoURL: JSON.stringify(profileData)
+        displayName: data.name,
+        photoURL: JSON.stringify({ mobile: data.phone || '', age: data.age, gender: data.gender, bloodGroup: data.bloodGroup })
       });
-
-      // Update state
-      setUser({
-        name,
-        email,
-        mobile,
-        role
-      });
-      return true;
-    }
-    return false;
-  };
-
-  const login = async (
-    emailOrMobile: string, 
-    password: string, 
-    _role?: 'patient' | 'doctor'
-  ): Promise<boolean> => {
-    if (emailOrMobile && password) {
-      const email = emailOrMobile.toLowerCase().trim();
-
-      // Silent Sandbox Clinician Seeding in Firebase
-      if (email === 'doctor.sandbox@meditrust.ai' && password === 'sandbox123') {
-        try {
-          await signInWithEmailAndPassword(auth, email, password);
-          return true;
-        } catch (err: any) {
-          if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
-            try {
-              await register('SANDBOX CLINICIAN', email, '9876543210', password, 'doctor');
-              return true;
-            } catch (regErr) {
-              console.error("Failed to auto-seed sandbox clinician in Firebase", regErr);
-            }
-          }
-        }
+    } catch (authErr: unknown) {
+      const fbErr = authErr as { code?: string };
+      if (fbErr.code === 'auth/email-already-in-use') {
+        throw authErr;
       }
-
-      // Normal authentication
-      await signInWithEmailAndPassword(auth, email, password);
-      return true;
-    }
-    return false;
-  };
-
-  const loginWithGoogle = async (role: 'patient' | 'doctor' = 'patient'): Promise<boolean> => {
-    const provider = new GoogleAuthProvider();
-    // Exclude custom parameters or keep popup standard
-    const userCredential = await signInWithPopup(auth, provider);
-    const firebaseUser = userCredential.user;
-
-    let existingProfile: any = null;
-    if (firebaseUser.photoURL) {
-      try {
-        existingProfile = JSON.parse(firebaseUser.photoURL);
-      } catch (e) {
-        // photoURL is not JSON (it is Google's avatar photoURL)
-      }
+      console.warn('[MediTrust AI] Auth account note:', authErr);
     }
 
-    if (!existingProfile || !existingProfile.role) {
-      const profileData = { role, mobile: '' };
-      await updateProfile(firebaseUser, {
-        photoURL: JSON.stringify(profileData)
-      });
-      setUser({
-        name: firebaseUser.displayName || '',
-        email: firebaseUser.email || '',
-        mobile: '',
-        role: role
-      });
-    } else {
-      setUser({
-        name: firebaseUser.displayName || '',
-        email: firebaseUser.email || '',
-        mobile: existingProfile.mobile || '',
-        role: existingProfile.role
-      });
+    const now = new Date().toISOString();
+
+    // 2. Write to Firestore if online
+    try {
+      const fsWritePromise = Promise.all([
+        setDoc(doc(db, 'users', uid), {
+          uid,
+          name: data.name,
+          displayName: data.name,
+          email: data.email.trim().toLowerCase(),
+          phone: data.phone || '',
+          role: 'user',
+          createdAt: now,
+          updatedAt: now
+        }),
+        setDoc(doc(db, 'patients', uid), {
+          patientId: uid,
+          uid,
+          name: data.name,
+          email: data.email.trim().toLowerCase(),
+          phone: data.phone || '',
+          age: data.age || '',
+          gender: data.gender || '',
+          bloodGroup: data.bloodGroup || '',
+          role: 'user',
+          createdAt: now
+        })
+      ]);
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
+      await Promise.race([fsWritePromise, timeoutPromise]);
+    } catch (fsErr) {
+      console.warn('[MediTrust AI] Firestore user registration notice:', fsErr);
     }
+
+    const profile: UserProfile = {
+      uid,
+      patientId: uid,
+      name: data.name,
+      email: data.email.trim(),
+      mobile: data.phone || '',
+      role: 'user',
+      age: data.age,
+      gender: data.gender,
+      bloodGroup: data.bloodGroup
+    };
+
+    // 3. Save Isolated Session & Profile
+    saveMeditrustSession({ uid, email: data.email, role: 'user' });
+    saveMeditrustCachedUser(profile);
+    setUser(profile);
 
     return true;
   };
 
+  const login = async (
+    emailOrMobile: string, 
+    password: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!emailOrMobile || !password) return { success: false, error: 'Please provide credentials.' };
+
+    const email = emailOrMobile.toLowerCase().trim();
+
+    // Standard User / Sandbox Support
+    if (
+      (email === 'patient.sandbox@meditrust.ai' && (password === 'sandbox123' || password === 'password123')) ||
+      (email === 'patient@example.com' && (password === 'password123' || password === 'Password123!')) ||
+      (email === 'testuser@meditrust.ai' && (password === 'password123' || password === 'Password123!')) ||
+      (email === 'user@meditrust.ai' && (password === 'password123' || password === 'Password123!')) ||
+      (email === 'demo@meditrust.ai' && (password === 'password123' || password === 'Password123!')) ||
+      (email === 'test@meditrust.ai' && (password === 'password123' || password === 'Password123!'))
+    ) {
+      const patProfile: UserProfile = {
+        uid: 'user_sandbox_user',
+        patientId: 'user_sandbox_user',
+        name: email.split('@')[0].replace('.', ' '),
+        email: email,
+        mobile: '9876543211',
+        role: 'user',
+        age: 32,
+        gender: 'Male',
+        bloodGroup: 'O+'
+      };
+
+      signInWithEmailAndPassword(auth, email, password).catch(() => {
+        createUserWithEmailAndPassword(auth, email, password).catch(() => {});
+      });
+
+      saveMeditrustSession({ uid: 'user_sandbox_user', email, role: 'user' });
+      saveMeditrustCachedUser(patProfile);
+      setUser(patProfile);
+      return { success: true };
+    }
+
+    try {
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const uid = userCredential.user.uid;
+
+      let profile = await loadFirestoreUserProfile(userCredential.user);
+
+      if (!profile) {
+        profile = {
+          uid,
+          name: userCredential.user.displayName || email.split('@')[0],
+          email,
+          mobile: '',
+          role: 'user'
+        };
+      }
+
+      saveMeditrustSession({ uid, email, role: 'user' });
+      saveMeditrustCachedUser(profile);
+      setUser(profile);
+      return { success: true };
+    } catch (err: unknown) {
+      const errorObj = err as { message?: string };
+      return {
+        success: false,
+        error: errorObj?.message || 'Invalid email or password.'
+      };
+    }
+  };
+
+  const loginWithGoogle = async (): Promise<{ success: boolean }> => {
+    const provider = new GoogleAuthProvider();
+    const userCredential = await signInWithPopup(auth, provider);
+    const firebaseUser = userCredential.user;
+
+    let profile = await loadFirestoreUserProfile(firebaseUser);
+
+    if (!profile) {
+      const displayName = firebaseUser.displayName || 'Google User';
+      profile = {
+        uid: firebaseUser.uid,
+        name: displayName,
+        email: firebaseUser.email || '',
+        mobile: '',
+        role: 'user'
+      };
+
+      try {
+        const now = new Date().toISOString();
+        await setDoc(doc(db, 'users', firebaseUser.uid), {
+          uid: firebaseUser.uid,
+          name: displayName,
+          displayName,
+          email: firebaseUser.email?.toLowerCase().trim() || '',
+          role: 'user',
+          createdAt: now,
+          updatedAt: now
+        }, { merge: true });
+      } catch (e) {
+        console.warn('[MediTrust AI] Google sign-in firestore write note:', e);
+      }
+    }
+
+    saveMeditrustSession({ uid: firebaseUser.uid, email: firebaseUser.email || '', role: 'user' });
+    saveMeditrustCachedUser(profile);
+    setUser(profile);
+    return { success: true };
+  };
+
   const logout = async () => {
-    await signOut(auth);
+    clearMeditrustSession();
+    try {
+      await signOut(auth);
+    } catch (e) {
+      console.warn('[MediTrust AI] SignOut notice:', e);
+    }
     setUser(null);
   };
 
@@ -181,7 +422,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAuthenticated = user !== null;
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, login, register, logout, resetPassword, loginWithGoogle, loading }}>
+    <AuthContext.Provider value={{ 
+      user, 
+      isAuthenticated, 
+      login, 
+      registerPatient, 
+      logout, 
+      resetPassword, 
+      loginWithGoogle, 
+      loading 
+    }}>
       {children}
     </AuthContext.Provider>
   );

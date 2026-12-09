@@ -14,6 +14,87 @@ export default function ExplainableAI() {
   const [researchConsent, setResearchConsent] = useState(true);
   const [clinicianAccess, setClinicianAccess] = useState(true);
   const [optOutTelemetry, setOptOutTelemetry] = useState(false);
+  const [expandedFactor, setExpandedFactor] = useState<string | null>(null);
+
+  const getFactorDetail = (category: string, name: string, weight: number) => {
+    if (category === 'diabetes') {
+      if (name.toLowerCase().includes('sugar') || name.toLowerCase().includes('glucose')) {
+        return {
+          meaning: "Blood Sugar (Glucose) measures the concentration of glucose in your blood.",
+          impact: `Your glucose level is a primary metabolic driver. The AI model assigned a weight of ${weight} because elevated sugar levels directly indicate insulin resistance.`,
+          recommendation: "Limit simple carbohydrates, focus on fiber-rich grains, and check fasting blood sugar patterns."
+        };
+      }
+      if (name.toLowerCase().includes('bmi') || name.toLowerCase().includes('weight') || name.toLowerCase().includes('height')) {
+        return {
+          meaning: "Body Mass Index (BMI) evaluates weight relative to height.",
+          impact: `A weight of ${weight} was assigned. Higher BMI indexes correlate with elevated lipid stores which interfere with cellular insulin receptivity.`,
+          recommendation: "Achieve a progressive weight reduction through a calibrated calorie deficit."
+        };
+      }
+      if (name.toLowerCase().includes('activity') || name.toLowerCase().includes('exercise')) {
+        return {
+          meaning: "Physical Activity regulates sugar absorption in muscle tissues.",
+          impact: `A weight of ${weight} was assigned. Regular aerobic work reduces diabetes risks by using blood sugar for direct cell energy.`,
+          recommendation: "Aim for 30 minutes of cardiovascular walking daily."
+        };
+      }
+    }
+
+    if (category === 'hypertension') {
+      if (name.toLowerCase().includes('pressure') || name.toLowerCase().includes('bp')) {
+        return {
+          meaning: "Blood Pressure measures the force of blood pumping against arterial walls.",
+          impact: `Arterial tension is the main predictor of hypertension. The weight of ${weight} signifies systolic/diastolic force stretching blood vessels.`,
+          recommendation: "Maintain salt intake under 2,000 mg daily and measure pressure regularly."
+        };
+      }
+      if (name.toLowerCase().includes('smoking')) {
+        return {
+          meaning: "Smoking introduces nicotine which instantly constricts blood vessels.",
+          impact: `A weight of ${weight} was assigned because vascular contraction forces the heart to pump with higher resistance.`,
+          recommendation: "Participate in smoking cessation programs to restore arterial flexibility."
+        };
+      }
+      if (name.toLowerCase().includes('age')) {
+        return {
+          meaning: "Vascular elasticity naturally changes over chronological age parameters.",
+          impact: `Age holds a weight of ${weight}. Blood vessel walls thicken gradually over time, raising base pressure.`,
+          recommendation: "Focus on cardiovascular workouts and stretching to preserve blood vessel response."
+        };
+      }
+    }
+
+    if (category === 'heartdisease' || category === 'heartDisease') {
+      if (name.toLowerCase().includes('pressure') || name.toLowerCase().includes('bp')) {
+        return {
+          meaning: "High blood pressure strains the heart muscle over long periods.",
+          impact: `A weight of ${weight} was calculated. Arterial resistance forces the left ventricle to pump harder, causing muscle fatigue.`,
+          recommendation: "Ensure systolic readings remain consistently below 130 mmHg."
+        };
+      }
+      if (name.toLowerCase().includes('symptoms') || name.toLowerCase().includes('pain') || name.toLowerCase().includes('headache')) {
+        return {
+          meaning: "Cardiovascular warning signs like shortness of breath or pressure.",
+          impact: `Symptom flags hold a weight of ${weight}. Direct somatic cues suggest circulating limitations.`,
+          recommendation: "Seek an immediate clinical ECG screening if symptoms escalate."
+        };
+      }
+      if (name.toLowerCase().includes('activity') || name.toLowerCase().includes('exercise')) {
+        return {
+          meaning: "Regular physical activity strengthens heart muscle walls.",
+          impact: `A weight of ${weight} was assigned. Active heart rates build capillary pathways, protecting the pump from stress.`,
+          recommendation: "Target 150 minutes of light jogging or cycling weekly."
+        };
+      }
+    }
+
+    return {
+      meaning: `${name} represents a lifestyle or somatic vital variable logged during your assessment.`,
+      impact: `This factor is evaluated with a weight of ${weight} by the AI engine.`,
+      recommendation: "Maintain a balanced lifestyle routine and repeat assessments monthly."
+    };
+  };
 
   if (!predictionResults) {
     return <Navigate to="/assessment" />;
@@ -169,145 +250,59 @@ export default function ExplainableAI() {
 
             <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider px-2">Personalized Factor Explanations</h3>
             
-            {(() => {
-              const [expandedFactor, setExpandedFactor] = useState<string | null>(null);
-
-              const getFactorDetail = (category: string, name: string, weight: number) => {
-                if (category === 'diabetes') {
-                  if (name.toLowerCase().includes('sugar') || name.toLowerCase().includes('glucose')) {
-                    return {
-                      meaning: "Blood Sugar (Glucose) measures the concentration of glucose in your blood.",
-                      impact: `Your glucose level is a primary metabolic driver. The AI model assigned a weight of ${weight} because elevated sugar levels directly indicate insulin resistance.`,
-                      recommendation: "Limit simple carbohydrates, focus on fiber-rich grains, and check fasting blood sugar patterns."
-                    };
-                  }
-                  if (name.toLowerCase().includes('bmi') || name.toLowerCase().includes('weight') || name.toLowerCase().includes('height')) {
-                    return {
-                      meaning: "Body Mass Index (BMI) evaluates weight relative to height.",
-                      impact: `A weight of ${weight} was assigned. Higher BMI indexes correlate with elevated lipid stores which interfere with cellular insulin receptivity.`,
-                      recommendation: "Achieve a progressive weight reduction through a calibrated calorie deficit."
-                    };
-                  }
-                  if (name.toLowerCase().includes('activity') || name.toLowerCase().includes('exercise')) {
-                    return {
-                      meaning: "Physical Activity regulates sugar absorption in muscle tissues.",
-                      impact: `A weight of ${weight} was assigned. Regular aerobic work reduces diabetes risks by using blood sugar for direct cell energy.`,
-                      recommendation: "Aim for 30 minutes of cardiovascular walking daily."
-                    };
-                  }
-                }
-
-                if (category === 'hypertension') {
-                  if (name.toLowerCase().includes('pressure') || name.toLowerCase().includes('bp')) {
-                    return {
-                      meaning: "Blood Pressure measures the force of blood pumping against arterial walls.",
-                      impact: `Arterial tension is the main predictor of hypertension. The weight of ${weight} signifies systolic/diastolic force stretching blood vessels.`,
-                      recommendation: "Maintain salt intake under 2,000 mg daily and measure pressure regularly."
-                    };
-                  }
-                  if (name.toLowerCase().includes('smoking')) {
-                    return {
-                      meaning: "Smoking introduces nicotine which instantly constricts blood vessels.",
-                      impact: `A weight of ${weight} was assigned because vascular contraction forces the heart to pump with higher resistance.`,
-                      recommendation: "Participate in smoking cessation programs to restore arterial flexibility."
-                    };
-                  }
-                  if (name.toLowerCase().includes('age')) {
-                    return {
-                      meaning: "Vascular elasticity naturally changes over chronological age parameters.",
-                      impact: `Age holds a weight of ${weight}. Blood vessel walls thicken gradually over time, raising base pressure.`,
-                      recommendation: "Focus on cardiovascular workouts and stretching to preserve blood vessel response."
-                    };
-                  }
-                }
-
-                if (category === 'heartdisease' || category === 'heartDisease') {
-                  if (name.toLowerCase().includes('pressure') || name.toLowerCase().includes('bp')) {
-                    return {
-                      meaning: "High blood pressure strains the heart muscle over long periods.",
-                      impact: `A weight of ${weight} was calculated. Arterial resistance forces the left ventricle to pump harder, causing muscle fatigue.`,
-                      recommendation: "Ensure systolic readings remain consistently below 130 mmHg."
-                    };
-                  }
-                  if (name.toLowerCase().includes('symptoms') || name.toLowerCase().includes('pain') || name.toLowerCase().includes('headache')) {
-                    return {
-                      meaning: "Cardiovascular warning signs like shortness of breath or pressure.",
-                      impact: `Symptom flags hold a weight of ${weight}. Direct somatic cues suggest circulating limitations.`,
-                      recommendation: "Seek an immediate clinical ECG screening if symptoms escalate."
-                    };
-                  }
-                  if (name.toLowerCase().includes('activity') || name.toLowerCase().includes('exercise')) {
-                    return {
-                      meaning: "Regular physical activity strengthens heart muscle walls.",
-                      impact: `A weight of ${weight} was assigned. Active heart rates build capillary pathways, protecting the pump from stress.`,
-                      recommendation: "Target 150 minutes of light jogging or cycling weekly."
-                    };
-                  }
-                }
-
-                return {
-                  meaning: `${name} represents a lifestyle or somatic vital variable logged during your assessment.`,
-                  impact: `This factor is evaluated with a weight of ${weight} by the AI engine.`,
-                  recommendation: "Maintain a balanced lifestyle routine and repeat assessments monthly."
-                };
-              };
-
-              return (
-                <div className="space-y-4">
-                  {chartData.map((factor, idx) => {
-                    const isExpanded = expandedFactor === factor.name;
-                    const detail = getFactorDetail(activeCategory, factor.name, factor.weight);
-                    return (
-                      <div 
-                        key={idx} 
-                        className="glass-card p-6 rounded-2xl border-l-4 transition-all duration-200" 
-                        style={{ borderLeftColor: factor.color }}
+            <div className="space-y-4">
+              {chartData.map((factor, idx) => {
+                const isExpanded = expandedFactor === factor.name;
+                const detail = getFactorDetail(activeCategory, factor.name, factor.weight);
+                return (
+                  <div 
+                    key={idx} 
+                    className="glass-card p-6 rounded-2xl border-l-4 transition-all duration-200" 
+                    style={{ borderLeftColor: factor.color }}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="font-bold text-slate-900 text-sm">{factor.name}</h4>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                        factor.weight > 0 ? 'bg-red-50 text-red-700 border-red-100' : 'bg-emerald-50 text-emerald-700 border-emerald-100'
+                      }`}>
+                        {factor.weight > 0 ? 'Risk Enhancer' : 'Protective Factor'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 font-medium leading-relaxed">{factor.description}</p>
+                    
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedFactor(isExpanded ? null : factor.name)}
+                        className="text-xs font-bold text-teal-600 hover:underline cursor-pointer bg-transparent border-none outline-none"
                       >
-                        <div className="flex items-center justify-between mb-2">
-                          <h4 className="font-bold text-slate-900 text-sm">{factor.name}</h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                            factor.weight > 0 ? 'bg-red-50 text-red-700 border-red-100' : 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                          }`}>
-                            {factor.weight > 0 ? 'Risk Enhancer' : 'Protective Factor'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 font-medium leading-relaxed">{factor.description}</p>
-                        
-                        <div className="mt-3">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedFactor(isExpanded ? null : factor.name)}
-                            className="text-xs font-bold text-teal-600 hover:underline cursor-pointer bg-transparent border-none outline-none"
-                          >
-                            {isExpanded ? 'Show Less' : 'Know More →'}
-                          </button>
-                        </div>
+                        {isExpanded ? 'Show Less' : 'Know More →'}
+                      </button>
+                    </div>
 
-                        {isExpanded && (
-                          <div className="mt-4 pt-4 border-t border-slate-100 space-y-3 text-xs leading-relaxed font-semibold animate-fadeIn">
-                            <div>
-                              <span className="text-slate-400 block text-[10px] font-bold uppercase mb-0.5">What this means</span>
-                              <span className="text-slate-700">{detail.meaning}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-[10px] font-bold uppercase mb-0.5">AI Influence weight</span>
-                              <span className="text-slate-700">{detail.impact}</span>
-                            </div>
-                            <div className="p-3 bg-teal-50/30 rounded-xl border border-teal-100/50">
-                              <span className="text-teal-800 block text-[10px] font-bold uppercase mb-0.5">Clinical Suggestion</span>
-                              <span className="text-teal-900">{detail.recommendation}</span>
-                            </div>
-                            <div className="text-[10px] text-slate-400 italic">
-                              * Disclaimer: This represents an AI-assisted parameter analysis. Consult a physician for diagnosis.
-                            </div>
-                          </div>
-                        )}
+                    {isExpanded && (
+                      <div className="mt-4 pt-4 border-t border-slate-100 space-y-3 text-xs leading-relaxed font-semibold animate-fadeIn">
+                        <div>
+                          <span className="text-slate-400 block text-[10px] font-bold uppercase mb-0.5">What this means</span>
+                          <span className="text-slate-700">{detail.meaning}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px] font-bold uppercase mb-0.5">AI Influence weight</span>
+                          <span className="text-slate-700">{detail.impact}</span>
+                        </div>
+                        <div className="p-3 bg-teal-50/30 rounded-xl border border-teal-100/50">
+                          <span className="text-teal-800 block text-[10px] font-bold uppercase mb-0.5">Clinical Suggestion</span>
+                          <span className="text-teal-900">{detail.recommendation}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 italic">
+                          * Disclaimer: This represents an AI-assisted parameter analysis. Consult a physician for diagnosis.
+                        </div>
                       </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -439,7 +434,7 @@ export default function ExplainableAI() {
             <div className="flex items-center justify-between pt-6">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">Clinician Profile Access</h4>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">Allow online doctors to access historical AI assessments for review.</p>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">Allow authorized healthcare providers to access historical AI assessments for review.</p>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input type="checkbox" checked={clinicianAccess} onChange={() => setClinicianAccess(!clinicianAccess)} className="sr-only peer" />

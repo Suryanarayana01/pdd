@@ -12,7 +12,12 @@
           "package_name": "com.example.meditrust"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "879820126479-ahc9t1vmj6ov4i258torm2hrod3bbiag.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCLsr4MLQ_JraCS5NdSud4k4pWZ0pyqxEQ"
@@ -20,7 +25,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "879820126479-ahc9t1vmj6ov4i258torm2hrod3bbiag.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

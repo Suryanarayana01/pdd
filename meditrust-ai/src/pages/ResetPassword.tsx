@@ -50,11 +50,12 @@ export default function ResetPassword() {
       setTimeout(() => {
         navigate('/login');
       }, 5000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Password reset confirmation error:", err);
       let userFriendlyMessage = 'An error occurred while resetting your password.';
-      if (err && err.code) {
-        switch (err.code) {
+      const authErr = err as { code?: string; message?: string };
+      if (authErr && authErr.code) {
+        switch (authErr.code) {
           case 'auth/expired-action-code':
             userFriendlyMessage = 'The password reset link has expired. Please request a new link.';
             break;
@@ -65,7 +66,7 @@ export default function ResetPassword() {
             userFriendlyMessage = 'The password is too weak. Please choose a stronger password.';
             break;
           default:
-            userFriendlyMessage = err.message || userFriendlyMessage;
+            userFriendlyMessage = authErr.message || userFriendlyMessage;
         }
       }
       setError(userFriendlyMessage);

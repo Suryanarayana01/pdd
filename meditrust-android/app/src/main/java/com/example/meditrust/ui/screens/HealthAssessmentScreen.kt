@@ -473,7 +473,6 @@ fun HealthAssessmentScreen(
                             value = smokingStatus,
                             onValueChange = {},
                             readOnly = true,
-                            enabled = false,
                             trailingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
@@ -483,25 +482,72 @@ fun HealthAssessmentScreen(
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                disabledTextColor = DarkNavy,
-                                disabledBorderColor = Color(0xFFCBD5E1),
-                                disabledContainerColor = Color.Transparent,
-                                disabledTrailingIconColor = MedicalTeal
+                                focusedTextColor = DarkNavy,
+                                unfocusedTextColor = DarkNavy,
+                                focusedBorderColor = MedicalTeal,
+                                unfocusedBorderColor = Color(0xFFCBD5E1),
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                focusedTrailingIconColor = MedicalTeal,
+                                unfocusedTrailingIconColor = MedicalTeal
                             ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .matchParentSize()
                                 .clickable { smokingExpanded = true }
                         )
                         DropdownMenu(
                             expanded = smokingExpanded,
                             onDismissRequest = { smokingExpanded = false },
-                            modifier = Modifier.background(Color.White)
+                            modifier = Modifier
+                                .fillMaxWidth(0.85f)
+                                .background(Color.White)
                         ) {
-                            DropdownMenuItem(text = { Text("Never", color = DarkNavy) }, onClick = { smokingStatus = "Never"; smokingExpanded = false })
-                            DropdownMenuItem(text = { Text("Former", color = DarkNavy) }, onClick = { smokingStatus = "Former"; smokingExpanded = false })
-                            DropdownMenuItem(text = { Text("Current", color = DarkNavy) }, onClick = { smokingStatus = "Current"; smokingExpanded = false })
+                            val smokingOptions = listOf(
+                                "Never" to "Has never smoked.",
+                                "Former" to "Smoked previously but has quit.",
+                                "Current" to "Currently smokes."
+                            )
+                            smokingOptions.forEach { (opt, desc) ->
+                                val isSelected = smokingStatus == opt
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                            Text(
+                                                text = opt,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (isSelected) MedicalTeal else DarkNavy,
+                                                fontSize = 14.sp
+                                            )
+                                            Text(
+                                                text = desc,
+                                                fontSize = 11.sp,
+                                                color = SlateMedium
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        smokingStatus = opt
+                                        smokingExpanded = false
+                                    },
+                                    modifier = Modifier.background(if (isSelected) Color(0xFFF0FDFA) else Color.White)
+                                )
+                            }
                         }
                     }
+                    Text(
+                        text = when (smokingStatus) {
+                            "Never" -> "Has never smoked."
+                            "Former" -> "Smoked previously but has quit."
+                            "Current" -> "Currently smokes."
+                            else -> "Select your smoking history"
+                        },
+                        fontSize = 11.sp,
+                        color = SlateMedium,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -519,7 +565,6 @@ fun HealthAssessmentScreen(
                             value = exerciseFrequency,
                             onValueChange = {},
                             readOnly = true,
-                            enabled = false,
                             trailingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
@@ -529,27 +574,76 @@ fun HealthAssessmentScreen(
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                disabledTextColor = DarkNavy,
-                                disabledBorderColor = Color(0xFFCBD5E1),
-                                disabledContainerColor = Color.Transparent,
-                                disabledTrailingIconColor = MedicalTeal
+                                focusedTextColor = DarkNavy,
+                                unfocusedTextColor = DarkNavy,
+                                focusedBorderColor = MedicalTeal,
+                                unfocusedBorderColor = Color(0xFFCBD5E1),
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                focusedTrailingIconColor = MedicalTeal,
+                                unfocusedTrailingIconColor = MedicalTeal
                             ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .matchParentSize()
                                 .clickable { exerciseExpanded = true }
                         )
                         DropdownMenu(
                             expanded = exerciseExpanded,
                             onDismissRequest = { exerciseExpanded = false },
-                            modifier = Modifier.background(Color.White)
+                            modifier = Modifier
+                                .fillMaxWidth(0.85f)
+                                .background(Color.White)
                         ) {
-                            DropdownMenuItem(text = { Text("Never", color = DarkNavy) }, onClick = { exerciseFrequency = "Never"; exerciseExpanded = false })
-                            DropdownMenuItem(text = { Text("Rarely", color = DarkNavy) }, onClick = { exerciseFrequency = "Rarely"; exerciseExpanded = false })
-                            DropdownMenuItem(text = { Text("Weekly", color = DarkNavy) }, onClick = { exerciseFrequency = "Weekly"; exerciseExpanded = false })
-                            DropdownMenuItem(text = { Text("2–3 times/week", color = DarkNavy) }, onClick = { exerciseFrequency = "2–3 times/week"; exerciseExpanded = false })
-                            DropdownMenuItem(text = { Text("Daily", color = DarkNavy) }, onClick = { exerciseFrequency = "Daily"; exerciseExpanded = false })
+                            val exerciseOptions = listOf(
+                                "Never" to "No regular exercise or sedentary routine",
+                                "Rarely" to "Less than once per week",
+                                "Weekly" to "1 to 2 times per week",
+                                "3–5 times per week" to "Moderate regular workouts",
+                                "Daily" to "Active physical workout every day"
+                            )
+                            exerciseOptions.forEach { (opt, desc) ->
+                                val isSelected = exerciseFrequency == opt
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                            Text(
+                                                text = opt,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (isSelected) MedicalTeal else DarkNavy,
+                                                fontSize = 14.sp
+                                            )
+                                            Text(
+                                                text = desc,
+                                                fontSize = 11.sp,
+                                                color = SlateMedium
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        exerciseFrequency = opt
+                                        exerciseExpanded = false
+                                    },
+                                    modifier = Modifier.background(if (isSelected) Color(0xFFF0FDFA) else Color.White)
+                                )
+                            }
                         }
                     }
+                    Text(
+                        text = when (exerciseFrequency) {
+                            "Never" -> "No regular exercise or sedentary routine"
+                            "Rarely" -> "Less than once per week"
+                            "Weekly" -> "1 to 2 times per week"
+                            "3–5 times per week" -> "Moderate regular workouts"
+                            "Daily" -> "Active physical workout every day"
+                            else -> "Select your activity frequency"
+                        },
+                        fontSize = 11.sp,
+                        color = SlateMedium,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                    )
                 }
             }
 

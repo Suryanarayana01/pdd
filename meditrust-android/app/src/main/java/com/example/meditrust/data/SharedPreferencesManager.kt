@@ -17,6 +17,8 @@ class SharedPreferencesManager(context: Context) {
     companion object {
         private const val KEY_REGISTERED_USERS = "medi_registered_users"
         private const val KEY_CURRENT_USER_EMAIL = "medi_current_user_email"
+        private const val KEY_CURRENT_USER_ROLE = "medi_current_user_role"
+        private const val KEY_CURRENT_USER_PROFILE = "medi_current_user_profile"
         private const val PREFIX_ASSESSMENT = "assessment_"
         private const val PREFIX_PREDICTION = "prediction_"
         private const val PREFIX_HISTORY = "history_"
@@ -58,10 +60,41 @@ class SharedPreferencesManager(context: Context) {
     }
 
     fun setLoggedInUserEmail(email: String?) {
-        prefs.edit().putString(KEY_CURRENT_USER_EMAIL, email).apply()
+        if (email != null) {
+            prefs.edit().putString(KEY_CURRENT_USER_EMAIL, email.trim().lowercase()).apply()
+        } else {
+            prefs.edit().remove(KEY_CURRENT_USER_EMAIL).apply()
+        }
+    }
+
+    fun getLoggedInUserRole(): String {
+        return prefs.getString(KEY_CURRENT_USER_ROLE, "patient") ?: "patient"
+    }
+
+    fun setLoggedInUserRole(role: String) {
+        prefs.edit().putString(KEY_CURRENT_USER_ROLE, "patient").apply()
+    }
+
+    fun saveLoggedInUserProfile(user: UserProfile) {
+        try {
+            prefs.edit().putString(KEY_CURRENT_USER_PROFILE, user.toJsonObject().toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getLoggedInUserProfile(): UserProfile? {
+        val jsonStr = prefs.getString(KEY_CURRENT_USER_PROFILE, null) ?: return null
+        return try {
+            UserProfile.fromJsonObject(JSONObject(jsonStr))
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun getLoggedInUser(): UserProfile? {
+        val cached = getLoggedInUserProfile()
+        if (cached != null) return cached
         val email = getLoggedInUserEmail() ?: return null
         return getRegisteredUsers().find { it.email.lowercase() == email.lowercase() || it.mobile == email }
     }
@@ -209,6 +242,10 @@ class SharedPreferencesManager(context: Context) {
     }
 
     fun clearSession() {
-        setLoggedInUserEmail(null)
+        prefs.edit()
+            .remove(KEY_CURRENT_USER_EMAIL)
+            .remove(KEY_CURRENT_USER_ROLE)
+            .remove(KEY_CURRENT_USER_PROFILE)
+            .apply()
     }
 }

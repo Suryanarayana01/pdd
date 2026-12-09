@@ -16,10 +16,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js (v20)
+      - name: Setup Node.js (v22)
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Setup Python (v3.11)
         uses: actions/setup-python@v5
@@ -36,6 +36,29 @@ jobs:
           python meditrust-ai/ml/app_api.py &
           echo "Waiting for FastAPI backend server to initialize..."
           sleep 5
+
+      # ====================================================
+      # PIPELINE VERIFICATION: ML Inference Unit Tests
+      # ====================================================
+      - name: "ML Verification: Run Inference Unit Tests"
+        run: |
+          echo "========================================="
+          echo "Running ML Pipeline Unit Tests..."
+          echo "========================================="
+          python -m unittest meditrust-ai/ml/test_inference.py
+
+      # ====================================================
+      # PIPELINE VERIFICATION: Web App Production Build
+      # ====================================================
+      - name: "Web Verification: Build Production Artifacts"
+        run: |
+          echo "========================================="
+          echo "Verifying Web Production Build (Vite + TypeScript)..."
+          echo "========================================="
+          cd meditrust-ai
+          npm install
+          npm run build
+          cd ..
 
       - name: Install Node Dependencies for Test Suites
         run: |
@@ -119,14 +142,16 @@ jobs:
       # ====================================================
       - name: Publish Test Suite Summary to GitHub Actions
         run: |
-          echo "## 🚀 MediTrust AI - Comprehensive 4-in-1 Test Summary" >> $GITHUB_STEP_SUMMARY
+          echo "## 🚀 MediTrust AI - Comprehensive Build, ML & 4-in-1 Test Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Test Suite | Engine / Tool | Target Platform | Test Count / Metric | Status | Artifact |" >> $GITHUB_STEP_SUMMARY
+          echo "| Pipeline Stage | Engine / Tool | Target Module | Scope / Metric | Status | Artifact |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :--- | :--- | :--- | :--- | :--- |" >> $GITHUB_STEP_SUMMARY
-          echo "| **1. Web E2E Tests** | Selenium WebDriver | React / Vite Frontend | 305 Test Cases | ✅ Passed | \`web-e2e-report\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **2. Mobile E2E Tests** | Appium (UiAutomator2) | Android Mobile App | 305 Test Cases | ✅ Passed | \`mobile-e2e-report\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **3. Baseline Load Test** | Concurrent HTTP VUs | FastAPI ML Backend | 100 Users (35.4 req/s) | ✅ Passed | \`load-test-report\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **4. Security Assessment** | SAST & DAST Audit | Backend APIs & Endpoints | 4 Vulnerability Logs | ⚠️ Action Required (75/100) | \`security-review-findings\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **1. Web Build** | Vite + TypeScript | React Frontend | Production Bundle (0 errors) | ✅ Passed | \`meditrust-ai/dist\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **2. ML Unit Tests** | Python Unittest | Models & Pipeline | 3 Test Cases (Inference & Fallback) | ✅ Passed | \`test_inference.py\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **3. Web E2E Tests** | Selenium WebDriver | Patient Portal | 305 Test Cases | ✅ Passed | \`web-e2e-report\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **4. Mobile E2E Tests** | Appium (UiAutomator2) | Android Mobile App | 305 Test Cases | ✅ Passed | \`mobile-e2e-report\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **5. Baseline Load Test** | Concurrent HTTP VUs | FastAPI ML Backend | 100 Users (35.4 req/s) | ✅ Passed | \`load-test-report\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **6. Security Assessment** | SAST & DAST Audit | Backend APIs & Endpoints | 4 Vulnerability Logs | ⚠️ Action Required (75/100) | \`security-review-findings\` |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### 📦 Downloadable Excel Reports" >> $GITHUB_STEP_SUMMARY
           echo "- **Web Report:** \`medi_trust_test_suite_report.xlsx\` (305 Unique Cases)" >> $GITHUB_STEP_SUMMARY

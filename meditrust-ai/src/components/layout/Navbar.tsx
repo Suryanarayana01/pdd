@@ -7,15 +7,17 @@ import { useHealthContext } from '../../context/HealthContext';
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [showNotif, setShowNotif] = useState(false);
-  const { isAuthenticated, user, logout } = useAuth();
+  const { isAuthenticated, user, logout, loading } = useAuth();
   const { notifications, markAllNotificationsRead, markNotificationRead } = useHealthContext();
   const navigate = useNavigate();
 
-  const isDoctor = user?.role === 'doctor';
-
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate('/');
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
   };
 
   const markAllRead = () => {
@@ -29,7 +31,7 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16">
           <div className="flex items-center">
-            <Link to={isDoctor ? '/doctor/dashboard' : '/'} className="flex items-center gap-2">
+            <Link to={isAuthenticated ? '/dashboard' : '/'} className="flex items-center gap-2">
               <div className="w-8 h-8 bg-teal-500 rounded-lg flex items-center justify-center text-white">
                 <Activity size={20} />
               </div>
@@ -38,27 +40,25 @@ export default function Navbar() {
           </div>
           
           <div className="hidden md:flex items-center space-x-6">
-            {isDoctor ? (
+            {loading ? null : isAuthenticated ? (
               <>
-                <Link to="/doctor/dashboard" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Dashboard</Link>
-                <Link to="/doctor/requests" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Patient Requests</Link>
-                <Link to="/profile" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">My Profile</Link>
+                <Link to="/dashboard" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Dashboard</Link>
+                <Link to="/assessment" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">New Assessment</Link>
+                <Link to="/prediction" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">AI Prediction</Link>
+                <Link to="/explain-ai" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Explainable AI</Link>
+                <Link to="/reports" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Reports</Link>
               </>
             ) : (
               <>
                 <Link to="/" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Home</Link>
-                <Link to="/dashboard" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Dashboard</Link>
-                <Link to="/prediction" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">AI Health Check</Link>
-                <Link to="/consultation/doctors" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Find Doctor</Link>
-                <Link to="/explain-ai" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Explainable AI</Link>
-                <Link to="/reports" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Reports</Link>
-                <Link to="/settings" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Settings</Link>
               </>
             )}
           </div>
 
           <div className="hidden md:flex items-center space-x-4">
-            {isAuthenticated ? (
+            {loading ? (
+              <div className="w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin"></div>
+            ) : isAuthenticated ? (
               <>
                 {/* Notification Bell */}
                 <div className="relative">
@@ -136,24 +136,25 @@ export default function Navbar() {
       {isOpen && (
         <div className="md:hidden bg-white border-b border-slate-200">
           <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
-            {isDoctor ? (
+            {loading ? (
+              <div className="py-4 flex justify-center">
+                <div className="w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            ) : isAuthenticated ? (
               <>
-                <Link to="/doctor/dashboard" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Dashboard</Link>
-                <Link to="/doctor/requests" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Patient Requests</Link>
-                <Link to="/profile" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">My Profile</Link>
+                <Link to="/dashboard" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Dashboard</Link>
+                <Link to="/assessment" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">New Assessment</Link>
+                <Link to="/prediction" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">AI Prediction</Link>
+                <Link to="/explain-ai" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Explainable AI</Link>
+                <Link to="/reports" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Reports</Link>
               </>
             ) : (
               <>
                 <Link to="/" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Home</Link>
-                <Link to="/dashboard" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Dashboard</Link>
-                <Link to="/prediction" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">AI Health Check</Link>
-                <Link to="/consultation/doctors" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Find Doctor</Link>
-                <Link to="/explain-ai" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Explainable AI</Link>
-                <Link to="/reports" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Reports</Link>
               </>
             )}
             <div className="mt-4 pt-4 border-t border-slate-200">
-              {isAuthenticated ? (
+              {loading ? null : isAuthenticated ? (
                 <>
                   <div className="px-3 py-2 text-base font-medium text-slate-900 border-b border-slate-100">
                     {user?.name || user?.email}

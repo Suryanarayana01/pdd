@@ -28,7 +28,14 @@ export default function LandingPage() {
             MediTrust AI analyzes your symptoms and history to predict potential health risks. We don't just give you a score—we explain exactly why, so you can take control of your health.
           </p>
           
-          {!loading ? (
+          {loading ? (
+            <div className="flex flex-col sm:flex-row justify-center items-center gap-4 py-2">
+              <div className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-500 bg-white/80 border border-slate-200 rounded-xl shadow-sm">
+                <div className="w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin mr-3"></div>
+                Checking authentication...
+              </div>
+            </div>
+          ) : (
             <div className="flex flex-col sm:flex-row justify-center gap-4">
               {isAuthenticated ? (
                 <>
@@ -41,18 +48,14 @@ export default function LandingPage() {
                 </>
               ) : (
                 <>
-                  <Link to="/register" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded-xl transition-all shadow-lg shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-1">
-                    Start Free Assessment <ArrowRight className="ml-2 h-5 w-5" />
+                  <Link to="/assessment" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-white bg-teal-500 hover:bg-teal-600 rounded-xl transition-all shadow-lg shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-1">
+                    Start Health Assessment <ArrowRight className="ml-2 h-5 w-5" />
                   </Link>
                   <Link to="/login" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all">
                     Login to Dashboard
                   </Link>
                 </>
               )}
-            </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row justify-center gap-4 h-[58px]">
-              {/* Invisible spacer to prevent layout flickering */}
             </div>
           )}
         </div>
@@ -99,8 +102,8 @@ export default function LandingPage() {
         <div className="max-w-4xl mx-auto px-4 text-center relative z-10">
           <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">Take Control of Your Health Journey</h2>
           <p className="text-slate-300 text-lg mb-10">Join thousands of users who are using MediTrust AI to proactively manage their health and prevent future complications.</p>
-          <Link to="/register" className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-xl transition-all shadow-xl hover:-translate-y-1">
-            Create Your Free Account
+          <Link to={isAuthenticated ? "/assessment" : "/register"} className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-xl transition-all shadow-xl hover:-translate-y-1">
+            {isAuthenticated ? 'Start Health Assessment' : 'Create Your Free Account'}
           </Link>
         </div>
       </section>
