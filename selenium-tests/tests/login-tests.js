@@ -21,7 +21,7 @@ async function runTests() {
         .build();
 
     try {
-        const baseUrl = 'http://localhost:5173'; // Dev port for Vite web app
+        const baseUrl = process.env.SELENIUM_BASE_URL || 'http://127.0.0.1:5173'; // Dev/preview URL for Vite web app
         console.log(`Navigating to: ${baseUrl}`);
         await driver.get(baseUrl);
 
