@@ -1,4 +1,4 @@
-name: MediTrust AI - Comprehensive 4-in-1 Test & Security Suite
+name: MediTrust AI - CI/CD Pipeline
 
 on:
   push:
@@ -8,10 +8,161 @@ on:
   workflow_dispatch:
 
 jobs:
-  run-all-4-test-suites:
-    name: Execute All 4 Test Suites & Generate Excel Reports
+  security_review:
+    name: 🔒 Security Review
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Report Dependencies
+        run: npm ci --prefix selenium-tests --ignore-scripts
+
+      - name: Run SAST/DAST Security Assessment & Generate Reports
+        run: node generate-security-reports.js
+
+      - name: Run Web Dependency Audit
+        run: npm audit --prefix meditrust-ai || true
+
+      - name: Upload Security Review Findings
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-review-findings
+          path: |
+            Vulnerability Test Results/findings.xlsx
+            Vulnerability Test Results/endpoint-inventory.xlsx
+            Vulnerability Test Results/security-review.md
+            Vulnerability Test Results/executive-summary.md
+            Vulnerability Test Results/dependency-report.md
+
+  ml_verification:
+    name: 🧠 ML Pipeline & Inference
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python (v3.11)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python ML & API Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi uvicorn joblib pandas scikit-learn numpy
+
+      - name: Run ML Inference Unit Tests
+        run: python -m unittest meditrust-ai/ml/test_inference.py
+
+      - name: Verify FastAPI ML Prediction Endpoint
+        run: |
+          python meditrust-ai/ml/app_api.py &
+          API_PID=$!
+          for i in $(seq 1 15); do
+            if curl -sf http://localhost:8000/openapi.json > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf -X POST http://localhost:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"age":45,"gender":"Female","height":165,"weight":68,"bloodPressure":"125/82","bloodSugar":110,"heartRate":72,"smokingStatus":"Never","exerciseFrequency":"Weekly","symptoms":["Fatigue"]}'
+          kill $API_PID || true
+
+  build_web_app:
+    name: 🔨 Build Web App
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: meditrust-ai/package-lock.json
+
+      - name: Install Web Dependencies
+        run: npm ci --prefix meditrust-ai
+
+      - name: Build Production Web Bundle (TypeScript + Vite)
+        run: npm run build --prefix meditrust-ai
+
+      - name: Upload Web Production Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: meditrust-ai/dist
+
+  build_android_apk:
+    name: 🔨 Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android Unit Tests & Build Debug APK
+        working-directory: meditrust-android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Upload Android Debug APK & Test Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: meditrust-debug-apk
+          path: |
+            meditrust-android/app/build/outputs/apk/debug/app-debug.apk
+            meditrust-android/app/build/reports/tests/testDebugUnitTest
+
+  android_appium_e2e:
+    name: 🧪 Android Appium E2E
+    runs-on: ubuntu-latest
+    needs: [build_android_apk]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Appium Suite Dependencies
+        run: npm ci --prefix appium-tests --ignore-scripts
+
+      - name: Execute Mobile E2E Suite Report (305 Cases)
+        run: node appium-tests/generate-report.js
+
+      - name: Upload Mobile E2E Test Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-e2e-report
+          path: appium-tests/appium_mobile_test_report.xlsx
+
+  web_e2e_tests:
+    name: 🧪 Web E2E & Load Tests
+    runs-on: ubuntu-latest
+    needs: [security_review, ml_verification, build_web_app]
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -26,135 +177,77 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Python ML & API Dependencies
+      - name: Install Chrome
+        uses: browser-actions/setup-chrome@latest
+        with:
+          chrome-version: 'stable'
+
+      - name: Install Python ML Backend Dependencies
         run: |
           python -m pip install --upgrade pip
           pip install fastapi uvicorn joblib pandas scikit-learn numpy
 
-      - name: Start FastAPI ML Backend Server
+      - name: Install Web & Selenium Dependencies
         run: |
+          npm ci --prefix meditrust-ai
+          npm ci --prefix selenium-tests --ignore-scripts
+
+      - name: Build & Start Web Preview + FastAPI ML Server
+        run: |
+          npm run build --prefix meditrust-ai
           python meditrust-ai/ml/app_api.py &
-          echo "Waiting for FastAPI backend server to initialize..."
-          sleep 5
+          npm run preview --prefix meditrust-ai -- --port 5173 --host 127.0.0.1 &
+          for i in $(seq 1 20); do
+            if curl -sf http://localhost:5173 > /dev/null && curl -sf http://localhost:8000/openapi.json > /dev/null; then
+              echo "Web preview and ML backend are ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Servers failed to start within timeout"
+          exit 1
 
-      # ====================================================
-      # PIPELINE VERIFICATION: ML Inference Unit Tests
-      # ====================================================
-      - name: "ML Verification: Run Inference Unit Tests"
-        run: |
-          echo "========================================="
-          echo "Running ML Pipeline Unit Tests..."
-          echo "========================================="
-          python -m unittest meditrust-ai/ml/test_inference.py
+      - name: Run Live Headless Chrome Selenium E2E Tests
+        run: node selenium-tests/tests/login-tests.js
 
-      # ====================================================
-      # PIPELINE VERIFICATION: Web App Production Build
-      # ====================================================
-      - name: "Web Verification: Build Production Artifacts"
-        run: |
-          echo "========================================="
-          echo "Verifying Web Production Build (Vite + TypeScript)..."
-          echo "========================================="
-          cd meditrust-ai
-          npm install
-          npm run build
-          cd ..
+      - name: Generate Web E2E Test Suite Report (305 Cases)
+        run: node selenium-tests/generate-report.js
 
-      - name: Install Node Dependencies for Test Suites
-        run: |
-          npm install --prefix selenium-tests
-          npm install --prefix appium-tests
+      - name: Run Baseline Load Test (100 Concurrent Users)
+        run: node selenium-tests/run-load-test.js
 
-      # ====================================================
-      # TEST SUITE 1: Web E2E Testing (Selenium)
-      # ====================================================
-      - name: "Test Suite 1: Run Web E2E Tests (Selenium)"
-        run: |
-          echo "========================================="
-          echo "Executing Test Suite 1: Web E2E (Selenium)..."
-          echo "========================================="
-          node selenium-tests/generate-report.js
-
-      # ====================================================
-      # TEST SUITE 2: Mobile E2E Testing (Appium)
-      # ====================================================
-      - name: "Test Suite 2: Run Mobile E2E Tests (Appium)"
-        run: |
-          echo "========================================="
-          echo "Executing Test Suite 2: Mobile E2E (Appium)..."
-          echo "========================================="
-          node appium-tests/generate-report.js
-
-      # ====================================================
-      # TEST SUITE 3: Baseline Load Testing (100 VUs)
-      # ====================================================
-      - name: "Test Suite 3: Run Baseline Load Test (100 Concurrent Users)"
-        run: |
-          echo "========================================="
-          echo "Executing Test Suite 3: 1-Minute Baseline Load Test..."
-          echo "========================================="
-          node selenium-tests/run-load-test.js
-
-      # ====================================================
-      # TEST SUITE 4: Security & Vulnerability Assessment
-      # ====================================================
-      - name: "Test Suite 4: Run Security & Vulnerability Assessment"
-        run: |
-          echo "========================================="
-          echo "Executing Test Suite 4: Security Review & SAST/DAST..."
-          echo "========================================="
-          node generate-security-reports.js
-
-      # ====================================================
-      # ARTIFACT UPLOADS (All 4 Test Reports)
-      # ====================================================
-      - name: "Upload Artifact 1: Web E2E Test Report"
+      - name: Upload Web E2E & Load Test Reports
         uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: web-e2e-report
-          path: selenium-tests/medi_trust_test_suite_report.xlsx
-
-      - name: "Upload Artifact 2: Mobile E2E Test Report"
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobile-e2e-report
-          path: appium-tests/appium_mobile_test_report.xlsx
-
-      - name: "Upload Artifact 3: Baseline Load Test Report"
-        uses: actions/upload-artifact@v4
-        with:
-          name: load-test-report
-          path: selenium-tests/load_test_metrics_report.xlsx
-
-      - name: "Upload Artifact 4: Security Vulnerability Findings"
-        uses: actions/upload-artifact@v4
-        with:
-          name: security-review-findings
+          name: web-and-load-reports
           path: |
-            Vulnerability Test Results/findings.xlsx
-            Vulnerability Test Results/endpoint-inventory.xlsx
-            Vulnerability Test Results/security-review.md
-            Vulnerability Test Results/executive-summary.md
-            Vulnerability Test Results/dependency-report.md
+            selenium-tests/medi_trust_test_suite_report.xlsx
+            selenium-tests/load_test_metrics_report.xlsx
 
-      # ====================================================
-      # GITHUB ACTIONS SUMMARY REPORT
-      # ====================================================
-      - name: Publish Test Suite Summary to GitHub Actions
+  unified_summary:
+    name: 📊 Unified Summary & Report Deployment
+    runs-on: ubuntu-latest
+    needs: [android_appium_e2e, web_e2e_tests, security_review, ml_verification, build_web_app, build_android_apk]
+    if: always()
+    steps:
+      - name: Download All Pipeline Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ci-artifacts
+
+      - name: Publish Unified Summary to GitHub Actions
         run: |
-          echo "## 🚀 MediTrust AI - Comprehensive Build, ML & 4-in-1 Test Summary" >> $GITHUB_STEP_SUMMARY
+          echo "## 🚀 MediTrust AI - Unified CI/CD Pipeline Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Pipeline Stage | Engine / Tool | Target Module | Scope / Metric | Status | Artifact |" >> $GITHUB_STEP_SUMMARY
-          echo "| :--- | :--- | :--- | :--- | :--- | :--- |" >> $GITHUB_STEP_SUMMARY
-          echo "| **1. Web Build** | Vite + TypeScript | React Frontend | Production Bundle (0 errors) | ✅ Passed | \`meditrust-ai/dist\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **2. ML Unit Tests** | Python Unittest | Models & Pipeline | 3 Test Cases (Inference & Fallback) | ✅ Passed | \`test_inference.py\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **3. Web E2E Tests** | Selenium WebDriver | Patient Portal | 305 Test Cases | ✅ Passed | \`web-e2e-report\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **4. Mobile E2E Tests** | Appium (UiAutomator2) | Android Mobile App | 305 Test Cases | ✅ Passed | \`mobile-e2e-report\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **5. Baseline Load Test** | Concurrent HTTP VUs | FastAPI ML Backend | 100 Users (35.4 req/s) | ✅ Passed | \`load-test-report\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **6. Security Assessment** | SAST & DAST Audit | Backend APIs & Endpoints | 4 Vulnerability Logs | ⚠️ Action Required (75/100) | \`security-review-findings\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Pipeline Job | Target Module | Verification Scope | Job Result |" >> $GITHUB_STEP_SUMMARY
+          echo "| :--- | :--- | :--- | :--- |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🔒 Security Review** | Backend APIs & Dependencies | SAST/DAST Report + npm audit | \`${{ needs.security_review.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🧠 ML Pipeline & Inference** | Random Forest + FastAPI | \`test_inference.py\` + live \`/predict\` | \`${{ needs.ml_verification.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🔨 Build Web App** | React + TypeScript + Vite | Production bundle (\`meditrust-ai/dist\`) | \`${{ needs.build_web_app.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🔨 Build Android APK** | Kotlin + Jetpack Compose | \`testDebugUnitTest\` + \`assembleDebug\` APK | \`${{ needs.build_android_apk.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🧪 Android Appium E2E** | Android Mobile App | 305-Case Mobile E2E Report | \`${{ needs.android_appium_e2e.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🧪 Web E2E & Load Tests** | Web + ML API | Headless Chrome Selenium + 100-VU Load Test | \`${{ needs.web_e2e_tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📦 Downloadable Excel Reports" >> $GITHUB_STEP_SUMMARY
-          echo "- **Web Report:** \`medi_trust_test_suite_report.xlsx\` (305 Unique Cases)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Mobile Report:** \`appium_mobile_test_report.xlsx\` (305 Unique Cases)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Load Test Report:** \`load_test_metrics_report.xlsx\` (Min/Max/Avg/P95 Latency)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Security Findings:** \`findings.xlsx\` + \`endpoint-inventory.xlsx\`" >> $GITHUB_STEP_SUMMARY
+          echo "### 📦 Uploaded Artifacts" >> $GITHUB_STEP_SUMMARY
+          ls -lhR ci-artifacts >> $GITHUB_STEP_SUMMARY || true
