@@ -197,6 +197,25 @@ async function runTests() {
         );
         console.log("SUCCESS: AI Bot answered personal prediction query and triggered emergency alert.");
 
+        // Test 7: Patient Profile View & Edit Profile
+        console.log("\n[Test 7] Testing Patient Profile page and Edit Profile...");
+        await driver.get(`${baseUrl.replace(/\/+$/, '')}/profile`);
+        const editBtn = await driver.wait(
+            until.elementLocated(By.xpath("//button[contains(., 'Edit Profile')]")),
+            5000
+        );
+        await editBtn.click();
+        const saveBtn = await driver.wait(
+            until.elementLocated(By.xpath("//button[contains(., 'Save Changes')]")),
+            5000
+        );
+        await saveBtn.click();
+        await driver.wait(
+            until.elementLocated(By.xpath("//button[contains(., 'Edit Profile')]")),
+            5000
+        );
+        console.log("SUCCESS: Patient Profile edit flow verified cleanly.");
+
         console.log("\n=========================================");
         console.log("All E2E Selenium Tests Completed Successfully.");
         console.log("=========================================");

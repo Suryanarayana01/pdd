@@ -10,7 +10,7 @@ import {
   signInWithPopup,
   type User as FirebaseUser
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import {
   saveMeditrustSession,
@@ -53,6 +53,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   loginWithGoogle: () => Promise<{ success: boolean }>;
+  updateUserProfile: (updates: Partial<Pick<UserProfile, 'name' | 'mobile' | 'age' | 'gender' | 'bloodGroup'>>) => Promise<{ synced: boolean }>;
   loading: boolean;
 }
 
@@ -230,6 +231,112 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return unsubscribe;
   }, []);
+
+  // Real-time Firestore listener for user profile updates across Web <-> Android
+  useEffect(() => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser || !user?.uid || user.uid !== firebaseUser.uid || user.uid.includes('sandbox')) {
+      return;
+    }
+
+    const userDocRef = doc(db, 'users', user.uid);
+    const unsubUser = onSnapshot(
+      userDocRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        setUser((prev) => {
+          if (!prev) return prev;
+          const nextProfile: UserProfile = {
+            ...prev,
+            name: (data.name as string) || (data.displayName as string) || prev.name,
+            mobile: (data.phone as string) ?? (data.mobile as string) ?? prev.mobile ?? '',
+            age: (data.age as number | string) ?? prev.age ?? '',
+            gender: (data.gender as string) ?? prev.gender ?? '',
+            bloodGroup: (data.bloodGroup as string) ?? prev.bloodGroup ?? '',
+            role: 'user',
+          };
+          saveMeditrustCachedUser(nextProfile);
+          return nextProfile;
+        });
+      },
+      (err) => {
+        console.warn('[MediTrust AI] Realtime user profile listener notice:', err?.code || err?.message);
+      }
+    );
+
+    return () => unsubUser();
+  }, [user?.uid]);
+
+  const updateUserProfile = async (
+    updates: Partial<Pick<UserProfile, 'name' | 'mobile' | 'age' | 'gender' | 'bloodGroup'>>
+  ): Promise<{ synced: boolean }> => {
+    if (!user) return { synced: false };
+
+    const updatedProfile: UserProfile = {
+      ...user,
+      ...updates,
+      role: 'user',
+    };
+
+    saveMeditrustCachedUser(updatedProfile);
+    setUser(updatedProfile);
+
+    if (auth.currentUser && auth.currentUser.uid === user.uid && updates.name) {
+      void updateProfile(auth.currentUser, { displayName: updates.name }).catch(() => {});
+    }
+
+    if (auth.currentUser && !user.uid.includes('sandbox')) {
+      const now = new Date().toISOString();
+      try {
+        const writeOp = Promise.all([
+          setDoc(
+            doc(db, 'users', user.uid),
+            {
+              uid: user.uid,
+              name: updatedProfile.name,
+              displayName: updatedProfile.name,
+              email: updatedProfile.email.toLowerCase().trim(),
+              phone: updatedProfile.mobile || '',
+              age: updatedProfile.age ?? '',
+              gender: updatedProfile.gender || '',
+              bloodGroup: updatedProfile.bloodGroup || '',
+              role: 'patient',
+              updatedAt: now,
+            },
+            { merge: true }
+          ),
+          setDoc(
+            doc(db, 'patients', user.uid),
+            {
+              patientId: user.uid,
+              uid: user.uid,
+              name: updatedProfile.name,
+              email: updatedProfile.email.toLowerCase().trim(),
+              phone: updatedProfile.mobile || '',
+              age: updatedProfile.age ?? '',
+              gender: updatedProfile.gender || '',
+              bloodGroup: updatedProfile.bloodGroup || '',
+              role: 'patient',
+              updatedAt: now,
+            },
+            { merge: true }
+          ),
+        ]);
+
+        const result = await Promise.race([
+          writeOp.then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1800)),
+        ]);
+        return { synced: result };
+      } catch (err) {
+        console.warn('[MediTrust AI] Firestore profile update notice:', err);
+        return { synced: false };
+      }
+    }
+
+    return { synced: false };
+  };
 
   const registerPatient = async (data: PatientRegistrationData): Promise<boolean> => {
     if (!data.name || !data.email || !data.password) return false;
@@ -467,6 +574,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       logout, 
       resetPassword, 
       loginWithGoogle, 
+      updateUserProfile,
       loading 
     }}>
       {children}

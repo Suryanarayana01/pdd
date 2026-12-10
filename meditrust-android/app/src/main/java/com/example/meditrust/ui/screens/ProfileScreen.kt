@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import com.example.meditrust.navigation.Screen
@@ -35,8 +37,10 @@ fun ProfileScreen(
 ) {
     val loggedInUser = authViewModel.loggedInUser.collectAsState().value
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
 
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -140,12 +144,26 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Health Profile Summary",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = DarkNavy
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Health Profile Summary",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = DarkNavy
+                        )
+                        TextButton(
+                            onClick = { showEditDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit Profile", tint = MedicalTeal, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Edit", color = MedicalTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -228,6 +246,106 @@ fun ProfileScreen(
                         contentDescription = "Arrow",
                         tint = SlateMedium
                     )
+                }
+            }
+        }
+    }
+
+    if (showEditDialog) {
+        var editName by remember { mutableStateOf(loggedInUser?.name ?: "") }
+        var editPhone by remember { mutableStateOf(loggedInUser?.mobile ?: "") }
+        var editAge by remember { mutableStateOf(loggedInUser?.age ?: "") }
+        var editGender by remember { mutableStateOf(loggedInUser?.gender ?: "") }
+        var editBlood by remember { mutableStateOf(loggedInUser?.bloodGroup?.ifBlank { "O+" } ?: "O+") }
+        var isSaving by remember { mutableStateOf(false) }
+
+        Dialog(onDismissRequest = { if (!isSaving) showEditDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White,
+                modifier = Modifier.fillMaxWidth().wrapContentHeight().padding(8.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Edit Patient Profile",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DarkNavy
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Full Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                    OutlinedTextField(
+                        value = editPhone,
+                        onValueChange = { editPhone = it },
+                        label = { Text("Phone Number") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = editAge,
+                            onValueChange = { editAge = it },
+                            label = { Text("Age") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editBlood,
+                            onValueChange = { editBlood = it },
+                            label = { Text("Blood Group") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = editGender,
+                        onValueChange = { editGender = it },
+                        label = { Text("Gender (Male / Female / Other)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showEditDialog = false },
+                            enabled = !isSaving,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                if (editName.isBlank()) return@Button
+                                isSaving = true
+                                authViewModel.updatePatientProfile(
+                                    name = editName,
+                                    mobile = editPhone,
+                                    age = editAge,
+                                    gender = editGender,
+                                    bloodGroup = editBlood
+                                ) { synced ->
+                                    isSaving = false
+                                    showEditDialog = false
+                                    Toast.makeText(
+                                        context,
+                                        if (synced) "Profile synced to Firestore" else "Profile saved locally",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            enabled = !isSaving && editName.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isSaving) "Saving..." else "Save", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }

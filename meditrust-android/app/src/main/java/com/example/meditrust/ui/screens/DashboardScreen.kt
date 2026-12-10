@@ -110,19 +110,45 @@ fun DashboardScreen(
         ) {
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Greeting
-            Text(
-                text = "Welcome back, ${loggedInUser?.name ?: "User"}!",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = DarkNavy
-            )
-            Text(
-                text = "Here is your health overview based on your latest data.",
-                fontSize = 13.sp,
-                color = SlateMedium,
-                modifier = Modifier.padding(top = 2.dp)
-            )
+            // Greeting + Profile Shortcut
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Welcome back, ${loggedInUser?.name ?: "User"}!",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DarkNavy
+                    )
+                    Text(
+                        text = "Here is your health overview based on your latest data.",
+                        fontSize = 13.sp,
+                        color = SlateMedium,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { navController.navigate(Screen.Profile.route) }
+                ) {
+                    Surface(
+                        color = MedicalTealLight,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Profile",
+                                tint = MedicalTealDark,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 

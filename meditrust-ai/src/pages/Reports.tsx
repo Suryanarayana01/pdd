@@ -23,7 +23,8 @@ export default function Reports() {
     activeRecord, 
     assessmentData, 
     predictionResults,
-    selectAssessmentRecord 
+    selectAssessmentRecord,
+    recordReportExport,
   } = useHealthContext();
 
   const [isGenerating, setIsGenerating] = useState(false);
@@ -97,6 +98,10 @@ export default function Reports() {
           pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
           // Strict requirement: Filename must be MediTrust_AI_Report.pdf
           pdf.save('MediTrust_AI_Report.pdf');
+          void recordReportExport({
+            assessmentId: report.id,
+            filename: 'MediTrust_AI_Report.pdf',
+          });
           
           setStatusMessage('Health Report downloaded successfully: MediTrust_AI_Report.pdf');
           setStatusType('success');

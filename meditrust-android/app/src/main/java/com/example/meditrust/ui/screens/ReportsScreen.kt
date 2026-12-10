@@ -152,7 +152,7 @@ fun ReportsScreen(
                             fontSize = 15.sp
                         )
                         Text(
-                            text = "Generated ${latestReport.dateGenerated} • Includes vitals, 3 risk scores & XAI factors",
+                            text = "Generated ${latestReport.dateGenerated} • Includes vitals, 6 risk scores & XAI factors",
                             color = Color.White.copy(alpha = 0.78f),
                             fontSize = 12.sp,
                             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
@@ -166,6 +166,7 @@ fun ReportsScreen(
                                     val exported = exportPdfToDownloads(context, latestReport, assessmentData)
                                     if (exported != null) {
                                         lastExport = exported
+                                        healthViewModel.recordReportExport(latestReport.dateGenerated)
                                         Toast.makeText(
                                             context,
                                             "Saved to ${exported.locationLabel}",

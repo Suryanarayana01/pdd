@@ -1,8 +1,10 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
-import { doc, setDoc, getDocs, collection, query, where } from 'firebase/firestore';
+import { doc, setDoc, getDocs, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { STORAGE_KEYS } from '../utils/authStorage';
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'db-not-created' | 'offline';
 
 export interface AssessmentData {
   age: number | string;
@@ -87,6 +89,11 @@ interface HealthContextType {
   selectAssessmentRecord: (record: HealthAssessmentRecord) => void;
   saveAssessmentAndPrediction: (data: AssessmentData, results: PredictionResults) => Promise<HealthAssessmentRecord>;
 
+  // Cloud Sync State & Metadata Actions
+  cloudSyncStatus: CloudSyncStatus;
+  refreshCloudData: () => Promise<void>;
+  recordReportExport: (info: { assessmentId: string; filename: string }) => Promise<void>;
+
   reminders: HealthReminder[];
   notifications: NotificationItem[];
   addReminder: (reminder: Omit<HealthReminder, 'id'>) => void;
@@ -113,123 +120,249 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // User-isolated states
   const [reminders, setReminders] = useState<HealthReminder[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
+  const migratedIdsRef = useRef<Set<string>>(new Set());
 
-  // 1. Sync User-Isolated Data from Local Storage and Cloud Firestore
+  const persistRecordToSubcollections = useCallback(async (uid: string, record: HealthAssessmentRecord) => {
+    const predictionPayload = {
+      id: record.id,
+      assessmentId: record.id,
+      userId: uid,
+      createdAt: record.createdAt,
+      dateGenerated: record.predictionResults.dateGenerated || record.dateFormatted,
+      ...record.predictionResults,
+    };
+    const reportPayload = {
+      reportId: record.id,
+      assessmentId: record.id,
+      userId: uid,
+      createdAt: record.createdAt,
+      dateFormatted: record.dateFormatted,
+      bmi: record.bmi,
+      diabetesRisk: record.predictionResults.diabetes.riskPercentage,
+      hypertensionRisk: record.predictionResults.hypertension.riskPercentage,
+      heartDiseaseRisk: record.predictionResults.heartDisease.riskPercentage,
+      strokeRisk: record.predictionResults.stroke?.riskPercentage ?? null,
+      kidneyDiseaseRisk: record.predictionResults.kidneyDisease?.riskPercentage ?? null,
+      respiratoryRisk: record.predictionResults.respiratory?.riskPercentage ?? null,
+      platform: 'web',
+    };
+
+    await Promise.all([
+      setDoc(doc(db, 'assessments', record.id), record, { merge: true }),
+      setDoc(doc(db, 'users', uid, 'assessments', record.id), record, { merge: true }),
+      setDoc(doc(db, 'users', uid, 'predictions', record.id), predictionPayload, { merge: true }),
+      setDoc(doc(db, 'users', uid, 'reports', record.id), reportPayload, { merge: true }),
+    ]);
+  }, []);
+
+  const mergeAndApplyRecords = useCallback((cloudList: HealthAssessmentRecord[], email: string, uid?: string) => {
+    let cachedLocal: HealthAssessmentRecord[] = [];
+    try {
+      const storedRecords = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
+      if (storedRecords) cachedLocal = JSON.parse(storedRecords);
+    } catch {
+      // Ignore corrupt cache
+    }
+
+    const byId = new Map<string, HealthAssessmentRecord>();
+    cloudList.forEach((r) => {
+      if (r && r.id) byId.set(r.id, r);
+    });
+    cachedLocal.forEach((r) => {
+      if (r && r.id && !byId.has(r.id)) byId.set(r.id, r);
+    });
+
+    const merged = Array.from(byId.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    // Safely migrate unique local-only records to Cloud Firestore once without duplicating
+    if (uid && !uid.includes('sandbox')) {
+      const cloudIds = new Set(cloudList.map((r) => r.id));
+      const pendingLocal = cachedLocal.filter(
+        (r) => r?.id && !cloudIds.has(r.id) && !migratedIdsRef.current.has(r.id)
+      );
+      pendingLocal.forEach((localRec) => {
+        migratedIdsRef.current.add(localRec.id);
+        const normalizedRec: HealthAssessmentRecord = { ...localRec, userId: uid, userEmail: email };
+        void persistRecordToSubcollections(uid, normalizedRec).catch(() => {});
+      });
+    }
+
+    if (merged.length > 0) {
+      setAssessmentRecords(merged);
+      setActiveRecord((curr) => (curr ? merged.find((m) => m.id === curr.id) || merged[0] : merged[0]));
+      setAssessmentDataState(merged[0].assessmentData);
+      setPredictionResultsState(merged[0].predictionResults);
+      setPredictionHistoryState(merged.map((r) => r.predictionResults));
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(merged));
+        localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(merged[0].assessmentData));
+        localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(merged[0].predictionResults));
+        localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify(merged.map((r) => r.predictionResults)));
+      } catch {
+        // LocalStorage quota fallback
+      }
+    }
+  }, [persistRecordToSubcollections]);
+
+  // 1. Real-time Firestore + Local Cache Synchronization
   useEffect(() => {
     if (!user || !user.email) {
-      setAssessmentDataState(null);
-      setPredictionResultsState(null);
-      setPredictionHistoryState([]);
-      setAssessmentRecords([]);
-      setActiveRecord(null);
-      setReminders([]);
-      setNotifications([]);
+      Promise.resolve().then(() => {
+        setAssessmentDataState(null);
+        setPredictionResultsState(null);
+        setPredictionHistoryState([]);
+        setAssessmentRecords([]);
+        setActiveRecord(null);
+        setReminders([]);
+        setNotifications([]);
+        setCloudSyncStatus('idle');
+      });
       return;
     }
 
     const email = user.email.toLowerCase().trim();
 
-    // Load from user-isolated local storage first
-    try {
-      const storedData = localStorage.getItem(STORAGE_KEYS.assessmentKey(email));
-      if (storedData) setAssessmentDataState(JSON.parse(storedData));
-
-      const storedResults = localStorage.getItem(STORAGE_KEYS.predictionsKey(email));
-      if (storedResults) setPredictionResultsState(JSON.parse(storedResults));
-
-      const storedHistory = localStorage.getItem(STORAGE_KEYS.historyKey(email));
-      if (storedHistory) setPredictionHistoryState(JSON.parse(storedHistory));
-
-      const storedRecords = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
-      if (storedRecords) {
-        const parsedRecords: HealthAssessmentRecord[] = JSON.parse(storedRecords);
-        setAssessmentRecords(parsedRecords);
-        if (parsedRecords.length > 0 && !activeRecord) {
-          setActiveRecord(parsedRecords[0]);
-          if (!storedData) setAssessmentDataState(parsedRecords[0].assessmentData);
-          if (!storedResults) setPredictionResultsState(parsedRecords[0].predictionResults);
-        }
-      }
-
-      const storedReminders = localStorage.getItem(STORAGE_KEYS.remindersKey(email));
-      if (storedReminders) setReminders(JSON.parse(storedReminders));
-
-      const storedNotifs = localStorage.getItem(STORAGE_KEYS.notificationsKey(email));
-      if (storedNotifs) setNotifications(JSON.parse(storedNotifs));
-    } catch (e) {
-      console.warn('[MediTrust AI] Local storage initialization note:', e);
-    }
-
-    // Load Assessments from Cloud Firestore
-    const loadFirestoreAssessments = async () => {
+    Promise.resolve().then(() => {
       try {
-        const assessmentsRef = collection(db, 'assessments');
-        const q = query(assessmentsRef, where('userId', '==', user.uid));
-        const querySnapshot = await Promise.race([
-          getDocs(q),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
-        ]);
-        if (!querySnapshot) return;
+        const storedData = localStorage.getItem(STORAGE_KEYS.assessmentKey(email));
+        if (storedData) setAssessmentDataState(JSON.parse(storedData));
 
-        const cloudRecords: HealthAssessmentRecord[] = [];
-        querySnapshot.forEach((docSnap) => {
-          const data = docSnap.data() as HealthAssessmentRecord;
-          cloudRecords.push(data);
-        });
+        const storedResults = localStorage.getItem(STORAGE_KEYS.predictionsKey(email));
+        if (storedResults) setPredictionResultsState(JSON.parse(storedResults));
 
-        // Also check user subcollection
-        try {
-          const userAssessmentsRef = collection(db, 'users', user.uid, 'assessments');
-          const subSnapshot = await Promise.race([
-            getDocs(userAssessmentsRef),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
-          ]);
-          subSnapshot?.forEach((docSnap) => {
-            const data = docSnap.data() as HealthAssessmentRecord;
-            if (!cloudRecords.some(r => r.id === data.id)) {
-              cloudRecords.push(data);
-            }
-          });
-        } catch {
-          // Subcollection fallback
-        }
+        const storedHistory = localStorage.getItem(STORAGE_KEYS.historyKey(email));
+        if (storedHistory) setPredictionHistoryState(JSON.parse(storedHistory));
 
-        if (cloudRecords.length > 0) {
-          // Sort descending by date
-          cloudRecords.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-          setAssessmentRecords(prev => {
-            const merged = [...cloudRecords];
-            prev.forEach(p => {
-              if (!merged.some(m => m.id === p.id)) {
-                merged.push(p);
-              }
-            });
-            merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-            return merged;
-          });
-
-          setActiveRecord(cloudRecords[0]);
-          setAssessmentDataState(cloudRecords[0].assessmentData);
-          setPredictionResultsState(cloudRecords[0].predictionResults);
-          setPredictionHistoryState(cloudRecords.map(r => r.predictionResults));
-
-          // Sync to localStorage
-          try {
-            localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(cloudRecords));
-            localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(cloudRecords[0].assessmentData));
-            localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(cloudRecords[0].predictionResults));
-            localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify(cloudRecords.map(r => r.predictionResults)));
-          } catch {
-            // LocalStorage fallback
+        const storedRecords = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
+        if (storedRecords) {
+          const parsedRecords: HealthAssessmentRecord[] = JSON.parse(storedRecords);
+          setAssessmentRecords(parsedRecords);
+          if (parsedRecords.length > 0) {
+            setActiveRecord((curr) => curr || parsedRecords[0]);
+            if (!storedData) setAssessmentDataState(parsedRecords[0].assessmentData);
+            if (!storedResults) setPredictionResultsState(parsedRecords[0].predictionResults);
           }
         }
-      } catch (err) {
-        console.warn('[MediTrust AI] Firestore assessments fetch note:', err);
+
+        const storedReminders = localStorage.getItem(STORAGE_KEYS.remindersKey(email));
+        if (storedReminders) setReminders(JSON.parse(storedReminders));
+
+        const storedNotifs = localStorage.getItem(STORAGE_KEYS.notificationsKey(email));
+        if (storedNotifs) setNotifications(JSON.parse(storedNotifs));
+      } catch (e) {
+        console.warn('[MediTrust AI] Local storage initialization note:', e);
       }
+    });
+
+    if (!user.uid || user.uid.includes('sandbox')) {
+      return;
+    }
+
+    const subMap = new Map<string, HealthAssessmentRecord>();
+    const rootMap = new Map<string, HealthAssessmentRecord>();
+
+    const handleSnapshotError = (err: { code?: string; message?: string }) => {
+      const msg = (err?.message || '').toLowerCase();
+      if (err?.code === 'not-found' || msg.includes('does not exist')) {
+        setCloudSyncStatus('db-not-created');
+      } else {
+        setCloudSyncStatus('offline');
+      }
+      console.warn('[MediTrust AI] Firestore realtime sync notice:', err?.message || err);
     };
 
-    loadFirestoreAssessments();
+    const emitMerged = () => {
+      const combined = new Map<string, HealthAssessmentRecord>();
+      subMap.forEach((v, k) => combined.set(k, v));
+      rootMap.forEach((v, k) => {
+        if (!combined.has(k)) combined.set(k, v);
+      });
+      setCloudSyncStatus('synced');
+      mergeAndApplyRecords(Array.from(combined.values()), email, user.uid);
+    };
+
+    const unsubSub = onSnapshot(
+      collection(db, 'users', user.uid, 'assessments'),
+      (snap) => {
+        subMap.clear();
+        snap.forEach((docSnap) => {
+          const rec = docSnap.data() as HealthAssessmentRecord;
+          subMap.set(rec.id || docSnap.id, { ...rec, id: rec.id || docSnap.id });
+        });
+        emitMerged();
+      },
+      handleSnapshotError
+    );
+
+    const unsubRoot = onSnapshot(
+      query(collection(db, 'assessments'), where('userId', '==', user.uid)),
+      (snap) => {
+        rootMap.clear();
+        snap.forEach((docSnap) => {
+          const rec = docSnap.data() as HealthAssessmentRecord;
+          rootMap.set(rec.id || docSnap.id, { ...rec, id: rec.id || docSnap.id });
+        });
+        emitMerged();
+      },
+      handleSnapshotError
+    );
+
+    return () => {
+      unsubSub();
+      unsubRoot();
+    };
+  }, [user, mergeAndApplyRecords]);
+
+  const refreshCloudData = useCallback(async () => {
+    if (!user?.uid || !user.email || user.uid.includes('sandbox')) return;
+    setCloudSyncStatus('syncing');
+    try {
+      const [subSnap, rootSnap] = await Promise.all([
+        getDocs(collection(db, 'users', user.uid, 'assessments')),
+        getDocs(query(collection(db, 'assessments'), where('userId', '==', user.uid))),
+      ]);
+      const combined = new Map<string, HealthAssessmentRecord>();
+      subSnap.forEach((d) => {
+        const rec = d.data() as HealthAssessmentRecord;
+        combined.set(rec.id || d.id, { ...rec, id: rec.id || d.id });
+      });
+      rootSnap.forEach((d) => {
+        const rec = d.data() as HealthAssessmentRecord;
+        if (!combined.has(rec.id || d.id)) combined.set(rec.id || d.id, { ...rec, id: rec.id || d.id });
+      });
+      setCloudSyncStatus('synced');
+      mergeAndApplyRecords(Array.from(combined.values()), user.email.toLowerCase().trim(), user.uid);
+    } catch (err: unknown) {
+      const e = err as { code?: string; message?: string };
+      setCloudSyncStatus(e?.code === 'not-found' ? 'db-not-created' : 'offline');
+    }
+  }, [user, mergeAndApplyRecords]);
+
+  const recordReportExport = useCallback(async (info: { assessmentId: string; filename: string }) => {
+    if (!user?.uid || user.uid.includes('sandbox')) return;
+    try {
+      await Promise.race([
+        setDoc(
+          doc(db, 'users', user.uid, 'reports', info.assessmentId),
+          {
+            reportId: info.assessmentId,
+            assessmentId: info.assessmentId,
+            userId: user.uid,
+            filename: info.filename,
+            exportedAt: new Date().toISOString(),
+            platform: 'web',
+          },
+          { merge: true }
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+      ]);
+    } catch {
+      // Non-blocking report metadata note
+    }
   }, [user]);
 
   const setAssessmentData = (data: AssessmentData) => {
@@ -316,15 +449,14 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // 3. Persist to Firebase Firestore in background with non-blocking timeout
-    // so offline/unprovisioned Firestore never stalls the Saving -> Prediction transition.
-    if (user && user.uid) {
-      const firestoreWrite = Promise.all([
-        setDoc(doc(db, 'assessments', recordId), newRecord),
-        setDoc(doc(db, 'users', user.uid, 'assessments', recordId), newRecord)
-      ]).catch((err) => {
-        console.warn("[MediTrust AI] Firestore assessment write notice:", err);
-      });
+    // 3. Persist to Firebase Firestore subcollections (assessments, predictions, reports)
+    // and legacy root mirror in background with non-blocking timeout.
+    if (user && user.uid && !user.uid.includes('sandbox')) {
+      const firestoreWrite = persistRecordToSubcollections(user.uid, newRecord)
+        .then(() => setCloudSyncStatus('synced'))
+        .catch((err) => {
+          console.warn("[MediTrust AI] Firestore assessment write notice:", err);
+        });
 
       await Promise.race([
         firestoreWrite,
@@ -457,6 +589,9 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeRecord,
       selectAssessmentRecord,
       saveAssessmentAndPrediction,
+      cloudSyncStatus,
+      refreshCloudData,
+      recordReportExport,
       reminders,
       notifications,
       addReminder,

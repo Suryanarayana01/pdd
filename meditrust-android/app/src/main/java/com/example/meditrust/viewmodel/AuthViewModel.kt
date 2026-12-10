@@ -14,7 +14,9 @@ import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.*
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,11 +72,15 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             db.setLoggedInUserEmail(email)
             db.setLoggedInUserRole(cachedRole)
             loadFirestoreUserProfile(currentUser.uid, email, currentUser.displayName ?: "")
+            startProfileRealtimeSync(currentUser.uid, email, currentUser.displayName ?: "")
         } else {
             db.clearSession()
             _loggedInUser.value = null
         }
     }
+
+    private var userProfileListener: ListenerRegistration? = null
+    private var patientProfileListener: ListenerRegistration? = null
 
     fun normalizeRole(raw: String?): String {
         return "patient"
@@ -199,8 +205,9 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     // Respond immediately with success so UI opens Dashboard instantly
                     onResult(Result.success("patient"))
 
-                    // Hydrate any extended Firestore profile in background
+                    // Hydrate and subscribe to live Firestore profile updates in background
                     loadFirestoreUserProfile(uid, email, displayName)
+                    startProfileRealtimeSync(uid, email, displayName)
                 } else {
                     val exception = task.exception
                     val errorMsg = when {
@@ -292,6 +299,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 db.setLoggedInUserRole("patient")
                 db.saveLoggedInUserProfile(profile)
                 _loggedInUser.value = profile
+                startProfileRealtimeSync(uid, emailTrimmed, name.trim())
                 onResult(Result.success(true))
             } catch (e: Exception) {
                 val errorMsg = when {
@@ -359,6 +367,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         db.setLoggedInUserRole("patient")
                         db.saveLoggedInUserProfile(immediateProfile)
                         _loggedInUser.value = immediateProfile
+                        startProfileRealtimeSync(uid, email, rawName)
 
                         // Open Dashboard immediately after Google Auth succeeds; sync Firestore in background
                         onResult(GoogleAuthResult.ExistingUser("patient"))
@@ -490,13 +499,133 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ==========================================
-    // 4. LOGOUT & SESSION CLEANUP
+    // 4. REALTIME PROFILE SYNC & LOGOUT CLEANUP
     // ==========================================
 
+    fun startProfileRealtimeSync(uid: String, email: String, fallbackName: String = "") {
+        userProfileListener?.remove()
+        patientProfileListener?.remove()
+        if (uid.isBlank()) return
+
+        userProfileListener = firestore.collection("users").document(uid)
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null || !snap.exists()) return@addSnapshotListener
+                val current = _loggedInUser.value ?: db.getLoggedInUserProfile() ?: UserProfile(uid = uid, email = email)
+                val updated = current.copy(
+                    uid = uid,
+                    name = (snap.getString("name") ?: snap.getString("displayName") ?: current.name).ifBlank { fallbackName.ifBlank { "Patient" } },
+                    email = email.ifBlank { snap.getString("email") ?: current.email },
+                    mobile = snap.getString("phone") ?: snap.getString("mobile") ?: current.mobile,
+                    age = snap.get("age")?.toString()?.takeIf { it.isNotBlank() } ?: current.age,
+                    gender = snap.getString("gender")?.takeIf { it.isNotBlank() } ?: current.gender,
+                    bloodGroup = snap.getString("bloodGroup")?.takeIf { it.isNotBlank() } ?: current.bloodGroup,
+                    role = "patient"
+                )
+                db.saveLoggedInUserProfile(updated)
+                _loggedInUser.value = updated
+            }
+
+        patientProfileListener = firestore.collection("patients").document(uid)
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null || !snap.exists()) return@addSnapshotListener
+                val current = _loggedInUser.value ?: db.getLoggedInUserProfile() ?: UserProfile(uid = uid, email = email)
+                val updated = current.copy(
+                    uid = uid,
+                    name = (snap.getString("name") ?: current.name).ifBlank { fallbackName.ifBlank { "Patient" } },
+                    mobile = snap.getString("phone") ?: current.mobile,
+                    age = snap.get("age")?.toString()?.takeIf { it.isNotBlank() } ?: current.age,
+                    gender = snap.getString("gender")?.takeIf { it.isNotBlank() } ?: current.gender,
+                    bloodGroup = snap.getString("bloodGroup")?.takeIf { it.isNotBlank() } ?: current.bloodGroup,
+                    role = "patient"
+                )
+                db.saveLoggedInUserProfile(updated)
+                _loggedInUser.value = updated
+            }
+    }
+
+    fun updatePatientProfile(
+        name: String,
+        mobile: String,
+        age: String,
+        gender: String,
+        bloodGroup: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        val existing = _loggedInUser.value ?: db.getLoggedInUserProfile()
+        val uid = auth.currentUser?.uid ?: existing?.uid ?: ""
+        val email = (auth.currentUser?.email ?: existing?.email ?: "").trim().lowercase()
+        if (uid.isBlank()) {
+            onComplete(false)
+            return
+        }
+
+        val updated = UserProfile(
+            uid = uid,
+            name = name.trim(),
+            email = email,
+            mobile = mobile.trim(),
+            role = "patient",
+            age = age.trim(),
+            gender = gender.trim().ifBlank { "Not specified" },
+            bloodGroup = bloodGroup.trim().ifBlank { "O+" }
+        )
+        db.saveLoggedInUserProfile(updated)
+        _loggedInUser.value = updated
+
+        val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
+        val userPayload = hashMapOf<String, Any>(
+            "uid" to uid,
+            "name" to updated.name,
+            "displayName" to updated.name,
+            "email" to email,
+            "phone" to updated.mobile,
+            "age" to updated.age,
+            "gender" to updated.gender,
+            "bloodGroup" to updated.bloodGroup,
+            "role" to "patient",
+            "updatedAt" to now
+        )
+        val patientPayload = hashMapOf<String, Any>(
+            "patientId" to uid,
+            "uid" to uid,
+            "name" to updated.name,
+            "email" to email,
+            "phone" to updated.mobile,
+            "age" to updated.age,
+            "gender" to updated.gender,
+            "bloodGroup" to updated.bloodGroup,
+            "role" to "patient",
+            "updatedAt" to now
+        )
+
+        viewModelScope.launch {
+            val synced = try {
+                withTimeoutOrNull(2000L) {
+                    firestore.collection("users").document(uid).set(userPayload, SetOptions.merge()).await()
+                    firestore.collection("patients").document(uid).set(patientPayload, SetOptions.merge()).await()
+                    true
+                } ?: false
+            } catch (_: Exception) {
+                false
+            }
+            onComplete(synced)
+        }
+    }
+
     fun logout() {
+        userProfileListener?.remove()
+        patientProfileListener?.remove()
+        userProfileListener = null
+        patientProfileListener = null
         auth.signOut()
         db.clearSession()
         _loggedInUser.value = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        userProfileListener?.remove()
+        patientProfileListener?.remove()
     }
 
     // ==========================================
