@@ -28,7 +28,7 @@ export default function GoogleSignInButton({ onError, disabled = false }: Google
       const authErr = err as { code?: string; message?: string };
       if (authErr && authErr.code) {
         if (authErr.code.includes('api-key-not-valid') || authErr.code.includes('invalid-api-key')) {
-          userFriendlyMessage = 'Firebase Web API key is not configured for this GitHub Pages deployment. Add the 6 VITE_FIREBASE_* values in GitHub Repo Settings -> Secrets and variables -> Actions, then re-run the workflow.';
+          userFriendlyMessage = 'Firebase Web API key is not configured for this GitHub Pages deployment. Check VITE_FIREBASE_API_KEY in GitHub Repo Settings -> Secrets and variables -> Actions, then re-run the workflow.';
         } else {
           switch (authErr.code) {
             case 'auth/popup-closed-by-user':
@@ -50,6 +50,8 @@ export default function GoogleSignInButton({ onError, disabled = false }: Google
               userFriendlyMessage = authErr.message || userFriendlyMessage;
           }
         }
+      } else if (authErr?.message) {
+        userFriendlyMessage = authErr.message;
       }
       onError(userFriendlyMessage);
     } finally {
