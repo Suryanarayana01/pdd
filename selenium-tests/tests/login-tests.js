@@ -1,10 +1,49 @@
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
 const { Builder, By, Key, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
+
+const MIME_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.json': 'application/json',
+    '.ico': 'image/x-icon',
+    '.woff2': 'font/woff2',
+};
+
+function startStaticServer(distDir, port = 5173) {
+    const resolvedDist = path.resolve(distDir);
+    const server = http.createServer((req, res) => {
+        const cleanUrl = (req.url || '/').split('?')[0];
+        let filePath = path.join(resolvedDist, cleanUrl === '/' ? 'index.html' : cleanUrl);
+        if (!filePath.startsWith(resolvedDist) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+            filePath = path.join(resolvedDist, 'index.html');
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+        fs.createReadStream(filePath).pipe(res);
+    });
+    return new Promise((resolve, reject) => {
+        server.on('error', reject);
+        server.listen(port, '127.0.0.1', () => resolve(server));
+    });
+}
 
 async function runTests() {
     console.log("=========================================");
     console.log("MediTrust E2E Selenium Login Tests Started");
     console.log("=========================================");
+
+    let server = null;
+    if (process.env.SELENIUM_DIST_DIR) {
+        server = await startStaticServer(process.env.SELENIUM_DIST_DIR, 5173);
+        console.log(`Static SPA server listening at http://127.0.0.1:5173 serving ${process.env.SELENIUM_DIST_DIR}`);
+    }
 
     // Configure Chrome options for Headless mode to prevent interrupting window focus
     const options = new chrome.Options();
@@ -21,7 +60,7 @@ async function runTests() {
         .build();
 
     try {
-        const baseUrl = process.env.SELENIUM_BASE_URL || 'http://127.0.0.1:5173'; // Dev/preview URL for Vite web app
+        const baseUrl = process.env.SELENIUM_BASE_URL || 'http://127.0.0.1:5173';
         console.log(`Navigating to: ${baseUrl}`);
         await driver.get(baseUrl);
 
@@ -38,7 +77,7 @@ async function runTests() {
         console.log("\n[Test 2] Submitting empty form fields...");
         const submitBtn = await driver.findElement(By.css("button[type='submit']"));
         await submitBtn.click();
-        
+
         let errorAlert = await driver.wait(
             until.elementLocated(By.css("div.bg-red-50")),
             5000
@@ -55,11 +94,11 @@ async function runTests() {
         console.log("\n[Test 3] Submitting badly formatted email address...");
         const emailInput = await driver.findElement(By.id("email-address"));
         const passwordInput = await driver.findElement(By.id("password"));
-        
+
         await emailInput.sendKeys("invalidemailformat");
         await passwordInput.sendKeys("pass12345");
         await submitBtn.click();
-        
+
         errorAlert = await driver.wait(until.elementLocated(By.css("div.bg-red-50")), 5000);
         await driver.wait(until.elementTextContains(errorAlert, "Please enter a valid email address"), 5000);
         errorText = await errorAlert.getText();
@@ -91,6 +130,9 @@ async function runTests() {
         process.exitCode = 1;
     } finally {
         await driver.quit();
+        if (server) {
+            await new Promise((resolve) => server.close(resolve));
+        }
     }
 }
 
