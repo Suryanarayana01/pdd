@@ -50,8 +50,23 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
     exerciseWeight = 0;
   }
 
+  // Symptom scoring across expanded multi-select symptom catalog
+  const metabolicSymptoms = data.symptoms.filter((s) =>
+    ['Frequent Urination', 'Excessive Thirst', 'Blurred Vision', 'Unexplained Weight Loss', 'Slow-Healing Wounds', 'Tingling or Numbness'].includes(s)
+  );
+  const vascularSymptoms = data.symptoms.filter((s) =>
+    ['Headache', 'Blurred Vision', 'Dizziness', 'Chest Pain', 'Palpitations'].includes(s)
+  );
+  const cardiacSymptoms = data.symptoms.filter((s) =>
+    ['Shortness of Breath', 'Chest Pain', 'Dizziness', 'Palpitations', 'Sweating or Cold Sweats', 'Swelling in Legs or Ankles'].includes(s)
+  );
+
+  const diabetesSymptomWeight = metabolicSymptoms.length > 0 ? 10 : 0;
+  const htnSymptomWeight = vascularSymptoms.length > 0 ? 10 : 0;
+  const heartSymptomWeight = cardiacSymptoms.length > 0 ? 15 : (data.symptoms.length > 0 ? 5 : 0);
+
   // Diabetes Risk Calculation
-  let diabetesRisk = 10 + ageWeight + bmiWeight + sugarWeight + exerciseWeight;
+  let diabetesRisk = 10 + ageWeight + bmiWeight + sugarWeight + exerciseWeight + diabetesSymptomWeight;
   diabetesRisk = Math.max(5, Math.min(95, diabetesRisk));
   
   const diabetesPrediction: RiskPrediction = {
@@ -67,12 +82,15 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
     contributingFactors: [
       { name: 'Blood Sugar', weight: sugarWeight, color: '#f43f5e', description: `Your fasting blood sugar of ${bloodSugar} mg/dL is a primary metabolic driver.` },
       { name: 'BMI', weight: bmiWeight, color: '#f59e0b', description: `Your calculated BMI is ${bmi.toFixed(1)} kg/m².` },
-      { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Your exercise frequency (${data.exerciseFrequency}) acts as a lifestyle modifier.` }
+      { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Your exercise frequency (${data.exerciseFrequency}) acts as a lifestyle modifier.` },
+      ...(diabetesSymptomWeight > 0
+        ? [{ name: 'Metabolic Symptoms', weight: diabetesSymptomWeight, color: '#0ea5e9', description: `Reported symptoms (${metabolicSymptoms.join(', ')}) correlate with glycemic variation.` }]
+        : [])
     ]
   };
 
   // Hypertension Risk Calculation
-  let htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight;
+  let htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight + htnSymptomWeight;
   htnRisk = Math.max(5, Math.min(95, htnRisk));
 
   const htnPrediction: RiskPrediction = {
@@ -88,15 +106,15 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
     contributingFactors: [
       { name: 'Blood Pressure', weight: sysBPWeight, color: '#f43f5e', description: `Your systolic reading of ${sysBP} mmHg is a key arterial pressure indicator.` },
       { name: 'Age', weight: ageWeight, color: '#94a3b8', description: `Arterial compliance typically changes with chronological age.` },
-      { name: 'Smoking', weight: smokingWeight, color: '#f59e0b', description: `Smoking status (${data.smokingStatus}) directly impacts blood vessel elasticity.` }
+      { name: 'Smoking', weight: smokingWeight, color: '#f59e0b', description: `Smoking status (${data.smokingStatus}) directly impacts blood vessel elasticity.` },
+      ...(htnSymptomWeight > 0
+        ? [{ name: 'Vascular Symptoms', weight: htnSymptomWeight, color: '#0ea5e9', description: `Reported symptoms (${vascularSymptoms.join(', ')}) can reflect blood pressure strain.` }]
+        : [])
     ]
   };
 
   // Heart Disease Risk Calculation
-  let heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + Math.round(sugarWeight / 2) + exerciseWeight;
-  if (data.symptoms.includes('Shortness of Breath') || data.symptoms.includes('Chest Pain') || data.symptoms.includes('Dizziness')) {
-    heartRisk += 15;
-  }
+  let heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + Math.round(sugarWeight / 2) + exerciseWeight + heartSymptomWeight;
   heartRisk = Math.max(5, Math.min(95, heartRisk));
 
   const heartPrediction: RiskPrediction = {
@@ -111,7 +129,7 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
       : "Maintain a heart-healthy diet, regular walking or cardio, and manage stress.",
     contributingFactors: [
       { name: 'Blood Pressure', weight: sysBPWeight, color: '#f43f5e', description: `Elevated systolic pressure places additional workload on heart muscles.` },
-      { name: 'Reported Symptoms', weight: data.symptoms.length > 0 ? 15 : 0, color: '#0ea5e9', description: data.symptoms.length > 0 ? `Somatic symptoms (${data.symptoms.join(', ')}) influence cardiovascular scoring.` : "No acute cardiac symptoms reported." },
+      { name: 'Reported Symptoms', weight: heartSymptomWeight, color: '#0ea5e9', description: data.symptoms.length > 0 ? `Somatic symptoms (${data.symptoms.join(', ')}) influence cardiovascular scoring.` : "No acute cardiac symptoms reported." },
       { name: 'Activity Level', weight: exerciseWeight, color: '#10b981', description: `Consistent physical activity supports myocardial strength and blood circulation.` },
       { name: 'Smoking Status', weight: smokingWeight, color: '#f59e0b', description: `Nicotine and tobacco exposure create significant arterial risk.` }
     ]

@@ -145,6 +145,16 @@ async function runTests() {
         await driver.findElement(By.css("input[name='bloodPressure']")).sendKeys("120/80");
         await driver.findElement(By.css("input[name='bloodSugar']")).sendKeys("95");
         await driver.findElement(By.css("input[name='heartRate']")).sendKeys("72");
+
+        // Multi-select multiple symptoms from the expanded 24-symptom catalog
+        const s1 = await driver.findElement(By.xpath("//label[contains(., 'Excessive Thirst')]"));
+        const s2 = await driver.findElement(By.xpath("//label[contains(., 'Palpitations')]"));
+        await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", s1);
+        await s1.click();
+        await s2.click();
+        await driver.wait(until.elementLocated(By.xpath("//span[contains(., '2 selected')]")), 5000);
+        console.log("SUCCESS: Multi-select symptom counter updated to '2 selected'.");
+
         const assessSubmit = await driver.findElement(By.css("button[type='submit']"));
         await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", assessSubmit);
         await driver.executeScript("arguments[0].click();", assessSubmit);

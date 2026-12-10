@@ -157,8 +157,56 @@ object MockAIEngine {
             else -> 0
         }
 
-        var diabetesRisk = 10 + ageWeight + bmiWeight + sugarWeight + exerciseWeight
+        val metabolicSymptoms = data.symptoms.filter {
+            it in setOf(
+                "Frequent Urination",
+                "Excessive Thirst",
+                "Blurred Vision",
+                "Unexplained Weight Loss",
+                "Slow-Healing Wounds",
+                "Tingling or Numbness"
+            )
+        }
+        val vascularSymptoms = data.symptoms.filter {
+            it in setOf("Headache", "Blurred Vision", "Dizziness", "Chest Pain", "Palpitations")
+        }
+        val cardiacSymptoms = data.symptoms.filter {
+            it in setOf(
+                "Shortness of Breath",
+                "Chest Pain",
+                "Dizziness",
+                "Palpitations",
+                "Sweating or Cold Sweats",
+                "Swelling in Legs or Ankles"
+            )
+        }
+
+        val diabetesSymptomWeight = if (metabolicSymptoms.isNotEmpty()) 10 else 0
+        val htnSymptomWeight = if (vascularSymptoms.isNotEmpty()) 10 else 0
+        val heartSymptomWeight = when {
+            cardiacSymptoms.isNotEmpty() -> 15
+            data.symptoms.isNotEmpty() -> 5
+            else -> 0
+        }
+
+        var diabetesRisk = 10 + ageWeight + bmiWeight + sugarWeight + exerciseWeight + diabetesSymptomWeight
         diabetesRisk = max(5, min(95, diabetesRisk))
+
+        val diabetesFactors = mutableListOf(
+            ContributingFactor("Blood Sugar", sugarWeight, "#f43f5e", "Your fasting blood sugar of $bloodSugar mg/dL highly influences this score."),
+            ContributingFactor("BMI", bmiWeight, "#f59e0b", String.format(Locale.US, "Your calculated BMI is %.1f.", bmi)),
+            ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Your exercise frequency (${data.exerciseFrequency}) serves as a modifying factor.")
+        )
+        if (diabetesSymptomWeight > 0) {
+            diabetesFactors.add(
+                ContributingFactor(
+                    "Metabolic Symptoms",
+                    diabetesSymptomWeight,
+                    "#0ea5e9",
+                    "Reported symptoms (${metabolicSymptoms.joinToString(", ")}) correlate with glycemic variation."
+                )
+            )
+        }
 
         val diabetesPrediction = RiskPrediction(
             riskPercentage = diabetesRisk,
@@ -169,16 +217,28 @@ object MockAIEngine {
                 diabetesRisk >= 30 -> "Moderate metabolic indicators detected; preventive lifestyle adjustments advised."
                 else -> "Healthy blood glucose and metabolic metrics indicate low risk."
             },
-            contributingFactors = listOf(
-                ContributingFactor("Blood Sugar", sugarWeight, "#f43f5e", "Your fasting blood sugar of $bloodSugar mg/dL highly influences this score."),
-                ContributingFactor("BMI", bmiWeight, "#f59e0b", String.format(Locale.US, "Your calculated BMI is %.1f.", bmi)),
-                ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Your exercise frequency (${data.exerciseFrequency}) serves as a modifying factor.")
-            ),
+            contributingFactors = diabetesFactors,
             recommendation = if (diabetesRisk >= 50) "Adopt a low-glycemic Mediterranean diet, reduce refined carbohydrates, and engage in at least 150 minutes of weekly aerobic exercise." else "Maintain a balanced, nutrient-dense diet and continue regular physical activity to sustain optimal metabolic health."
         )
 
-        var htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight
+        var htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight + htnSymptomWeight
         htnRisk = max(5, min(95, htnRisk))
+
+        val htnFactors = mutableListOf(
+            ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "Your systolic reading of $sysBP mmHg is a major factor."),
+            ContributingFactor("Age", ageWeight, "#94a3b8", "Vascular elasticity typically decreases with age."),
+            ContributingFactor("Smoking", smokingWeight, "#f59e0b", "Smoking status (${data.smokingStatus}) directly impacts arterial health.")
+        )
+        if (htnSymptomWeight > 0) {
+            htnFactors.add(
+                ContributingFactor(
+                    "Vascular Symptoms",
+                    htnSymptomWeight,
+                    "#0ea5e9",
+                    "Reported symptoms (${vascularSymptoms.joinToString(", ")}) can reflect blood pressure strain."
+                )
+            )
+        }
 
         val htnPrediction = RiskPrediction(
             riskPercentage = htnRisk,
@@ -189,18 +249,11 @@ object MockAIEngine {
                 htnRisk >= 30 -> "Moderate blood pressure or lifestyle risk factors detected; regular monitoring recommended."
                 else -> "Blood pressure is well within normal ranges."
             },
-            contributingFactors = listOf(
-                ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "Your systolic reading of $sysBP mmHg is a major factor."),
-                ContributingFactor("Age", ageWeight, "#94a3b8", "Vascular elasticity typically decreases with age."),
-                ContributingFactor("Smoking", smokingWeight, "#f59e0b", "Smoking status (${data.smokingStatus}) directly impacts arterial health.")
-            ),
+            contributingFactors = htnFactors,
             recommendation = if (htnRisk >= 50) "Reduce dietary sodium intake below 1,500mg/day, engage in daily stress-reduction practices, and monitor blood pressure bi-weekly." else "Maintain low-sodium dietary habits, stay hydrated, and continue routine blood pressure screenings."
         )
 
-        var heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + (sugarWeight / 2) + exerciseWeight
-        if (data.symptoms.contains("Shortness of Breath") || data.symptoms.contains("Dizziness")) {
-            heartRisk += 15
-        }
+        var heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + (sugarWeight / 2) + exerciseWeight + heartSymptomWeight
         heartRisk = max(5, min(95, heartRisk))
 
         val heartPrediction = RiskPrediction(
@@ -214,7 +267,12 @@ object MockAIEngine {
             },
             contributingFactors = listOf(
                 ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "High blood pressure strains the heart over time."),
-                ContributingFactor("Symptoms", if (data.symptoms.isNotEmpty()) 15 else 0, "#0ea5e9", "Reported symptoms like shortness of breath are heavily weighted."),
+                ContributingFactor(
+                    "Reported Symptoms",
+                    heartSymptomWeight,
+                    "#0ea5e9",
+                    if (data.symptoms.isNotEmpty()) "Reported symptoms (${data.symptoms.joinToString(", ")}) influence cardiovascular scoring." else "No acute cardiac symptoms reported."
+                ),
                 ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Regular exercise dramatically protects cardiovascular health."),
                 ContributingFactor("Smoking", smokingWeight, "#f59e0b", "Nicotine exposure creates severe long-term cardiac risks.")
             ),

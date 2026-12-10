@@ -19,8 +19,30 @@ const defaultData: AssessmentData = {
 };
 
 const SYMPTOMS_LIST = [
-  'Headache', 'Fever', 'Fatigue', 'Nausea', 
-  'Shortness of Breath', 'Dizziness', 'Chest Pain', 'Frequent Urination'
+  'Headache',
+  'Fever',
+  'Fatigue',
+  'Nausea',
+  'Shortness of Breath',
+  'Dizziness',
+  'Chest Pain',
+  'Frequent Urination',
+  'Excessive Thirst',
+  'Blurred Vision',
+  'Unexplained Weight Loss',
+  'Slow-Healing Wounds',
+  'Tingling or Numbness',
+  'Palpitations',
+  'Swelling in Legs or Ankles',
+  'Sweating or Cold Sweats',
+  'Persistent Cough',
+  'Sore Throat',
+  'Body Aches',
+  'Joint Pain',
+  'Abdominal Pain',
+  'Loss of Appetite',
+  'Vomiting',
+  'Difficulty Sleeping (Insomnia)'
 ];
 
 const SMOKING_OPTIONS = [
@@ -524,14 +546,33 @@ export default function HealthAssessment() {
 
         {/* Section 3: Current Symptoms */}
         <div className="glass-card p-8 rounded-2xl mb-8 relative z-10">
-          <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-            <Activity className="text-teal-500" /> Current Symptoms
-          </h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <Activity className="text-teal-500" /> Current Symptoms
+            </h2>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-100">
+                {formData.symptoms.length} selected
+              </span>
+              {formData.symptoms.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, symptoms: [] }))}
+                  className="text-xs font-semibold text-slate-500 hover:text-rose-600 transition-colors cursor-pointer"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="text-xs text-slate-500 mb-5">
+            Select one or more symptoms you are currently experiencing (optional — leave unchecked if none apply).
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {SYMPTOMS_LIST.map((symptom) => (
               <label key={symptom} className={`flex items-center p-3 border rounded-xl cursor-pointer transition-colors ${formData.symptoms.includes(symptom) ? 'bg-teal-50 border-teal-500' : 'border-slate-200 hover:bg-slate-50'}`}>
-                <input type="checkbox" checked={formData.symptoms.includes(symptom)} onChange={() => handleSymptomToggle(symptom)} className="w-4 h-4 text-teal-600 focus:ring-teal-500 border-slate-300 rounded" />
-                <span className="ml-3 text-sm font-medium text-slate-700">{symptom}</span>
+                <input type="checkbox" checked={formData.symptoms.includes(symptom)} onChange={() => handleSymptomToggle(symptom)} className="w-4 h-4 shrink-0 text-teal-600 focus:ring-teal-500 border-slate-300 rounded" />
+                <span className="ml-2.5 text-xs sm:text-sm font-medium text-slate-700 leading-snug">{symptom}</span>
               </label>
             ))}
           </div>

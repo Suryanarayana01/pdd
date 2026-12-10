@@ -1,5 +1,6 @@
 package com.example.meditrust.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -133,8 +134,30 @@ fun HealthAssessmentScreen(
     }
 
     val symptomsList = listOf(
-        "Headache", "Fever", "Fatigue", "Nausea",
-        "Shortness of Breath", "Dizziness", "Chest Pain", "Frequent Urination"
+        "Headache",
+        "Fever",
+        "Fatigue",
+        "Nausea",
+        "Shortness of Breath",
+        "Dizziness",
+        "Chest Pain",
+        "Frequent Urination",
+        "Excessive Thirst",
+        "Blurred Vision",
+        "Unexplained Weight Loss",
+        "Slow-Healing Wounds",
+        "Tingling or Numbness",
+        "Palpitations",
+        "Swelling in Legs or Ankles",
+        "Sweating or Cold Sweats",
+        "Persistent Cough",
+        "Sore Throat",
+        "Body Aches",
+        "Joint Pain",
+        "Abdominal Pain",
+        "Loss of Appetite",
+        "Vomiting",
+        "Difficulty Sleeping (Insomnia)"
     )
 
     fun validateForm(): Boolean {
@@ -654,41 +677,112 @@ fun HealthAssessmentScreen(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Current Symptoms",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = DarkNavy
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Current Symptoms",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = DarkNavy
+                            )
+                            Text(
+                                text = "Select one or more symptoms if applicable",
+                                fontSize = 11.sp,
+                                color = SlateMedium
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                color = MedicalTealLight,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = "${selectedSymptoms.size} selected",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MedicalTealDark,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            if (selectedSymptoms.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { selectedSymptoms.clear() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = "Clear",
+                                        fontSize = 11.sp,
+                                        color = RoseAlert,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    symptomsList.forEach { symptom ->
+                    symptomsList.chunked(2).forEach { rowSymptoms ->
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    if (selectedSymptoms.contains(symptom)) {
-                                        selectedSymptoms.remove(symptom)
-                                    } else {
-                                        selectedSymptoms.add(symptom)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSymptoms.forEach { symptom ->
+                                val isChecked = selectedSymptoms.contains(symptom)
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isChecked) MedicalTealLight else Color(0xFFF8FAFC),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isChecked) MedicalTeal else Color(0xFFE2E8F0)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            if (isChecked) {
+                                                selectedSymptoms.remove(symptom)
+                                            } else {
+                                                selectedSymptoms.add(symptom)
+                                            }
+                                        }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = isChecked,
+                                            onCheckedChange = { checked ->
+                                                if (checked == true) {
+                                                    if (!selectedSymptoms.contains(symptom)) {
+                                                        selectedSymptoms.add(symptom)
+                                                    }
+                                                } else {
+                                                    selectedSymptoms.remove(symptom)
+                                                }
+                                            },
+                                            colors = CheckboxDefaults.colors(checkedColor = MedicalTeal),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = symptom,
+                                            fontSize = 12.sp,
+                                            lineHeight = 15.sp,
+                                            color = DarkNavy,
+                                            fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Normal
+                                        )
                                     }
                                 }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Checkbox(
-                                checked = selectedSymptoms.contains(symptom),
-                                onCheckedChange = { checked ->
-                                    if (checked == true) {
-                                        selectedSymptoms.add(symptom)
-                                    } else {
-                                        selectedSymptoms.remove(symptom)
-                                    }
-                                },
-                                colors = CheckboxDefaults.colors(checkedColor = MedicalTeal)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = symptom, fontSize = 13.sp, color = DarkNavy)
+                            }
+                            if (rowSymptoms.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
