@@ -129,7 +129,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       };
 
-      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 800));
       const res = await Promise.race([fetchWithTimeout(), timeoutPromise]);
       if (res) return res;
     } catch (e) {
@@ -173,6 +173,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (sessionValid) {
           touchMeditrustSession();
+          const cachedProfile = getMeditrustCachedUser<UserProfile>();
+          if (cachedProfile && cachedProfile.uid === firebaseUser.uid) {
+            setUser(cachedProfile);
+            setLoading(false);
+            void loadFirestoreUserProfile(firebaseUser).then((profile) => {
+              if (profile) {
+                setUser(profile);
+                saveMeditrustCachedUser(profile);
+              }
+            });
+            return;
+          }
           const profile = await loadFirestoreUserProfile(firebaseUser);
           if (profile) {
             setUser(profile);
@@ -228,10 +240,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, data.email.trim(), data.password);
       uid = userCredential.user.uid;
-      await updateProfile(userCredential.user, {
+      saveMeditrustSession({ uid, email: data.email, role: 'user' });
+      void updateProfile(userCredential.user, {
         displayName: data.name,
         photoURL: JSON.stringify({ mobile: data.phone || '', age: data.age, gender: data.gender, bloodGroup: data.bloodGroup })
-      });
+      }).catch(() => {});
     } catch (authErr: unknown) {
       const fbErr = authErr as { code?: string };
       if (fbErr.code === 'auth/email-already-in-use') {
@@ -241,39 +254,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const now = new Date().toISOString();
-
-    // 2. Write to Firestore if online
-    try {
-      const fsWritePromise = Promise.all([
-        setDoc(doc(db, 'users', uid), {
-          uid,
-          name: data.name,
-          displayName: data.name,
-          email: data.email.trim().toLowerCase(),
-          phone: data.phone || '',
-          role: 'user',
-          createdAt: now,
-          updatedAt: now
-        }),
-        setDoc(doc(db, 'patients', uid), {
-          patientId: uid,
-          uid,
-          name: data.name,
-          email: data.email.trim().toLowerCase(),
-          phone: data.phone || '',
-          age: data.age || '',
-          gender: data.gender || '',
-          bloodGroup: data.bloodGroup || '',
-          role: 'user',
-          createdAt: now
-        })
-      ]);
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
-      await Promise.race([fsWritePromise, timeoutPromise]);
-    } catch (fsErr) {
-      console.warn('[MediTrust AI] Firestore user registration notice:', fsErr);
-    }
-
     const profile: UserProfile = {
       uid,
       patientId: uid,
@@ -286,10 +266,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bloodGroup: data.bloodGroup
     };
 
-    // 3. Save Isolated Session & Profile
+    // 2. Save Isolated Session & Profile immediately so navigation is instant
     saveMeditrustSession({ uid, email: data.email, role: 'user' });
     saveMeditrustCachedUser(profile);
     setUser(profile);
+
+    // 3. Persist to Firestore in background without blocking registration redirect
+    void Promise.all([
+      setDoc(doc(db, 'users', uid), {
+        uid,
+        name: data.name,
+        displayName: data.name,
+        email: data.email.trim().toLowerCase(),
+        phone: data.phone || '',
+        role: 'user',
+        createdAt: now,
+        updatedAt: now
+      }),
+      setDoc(doc(db, 'patients', uid), {
+        patientId: uid,
+        uid,
+        name: data.name,
+        email: data.email.trim().toLowerCase(),
+        phone: data.phone || '',
+        age: data.age || '',
+        gender: data.gender || '',
+        bloodGroup: data.bloodGroup || '',
+        role: 'user',
+        createdAt: now
+      })
+    ]).catch((fsErr) => {
+      console.warn('[MediTrust AI] Firestore user registration notice:', fsErr);
+    });
 
     return true;
   };
@@ -335,23 +343,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const uid = userCredential.user.uid;
+      const firebaseUser = userCredential.user;
+      const uid = firebaseUser.uid;
 
-      let profile = await loadFirestoreUserProfile(userCredential.user);
-
-      if (!profile) {
-        profile = {
-          uid,
-          name: userCredential.user.displayName || email.split('@')[0],
-          email,
-          mobile: '',
-          role: 'user'
-        };
-      }
-
+      // Immediately save session so onAuthStateChanged never races to sign out
       saveMeditrustSession({ uid, email, role: 'user' });
-      saveMeditrustCachedUser(profile);
-      setUser(profile);
+      const cached = getMeditrustCachedUser<UserProfile>();
+      const immediateProfile: UserProfile =
+        cached && cached.uid === uid
+          ? cached
+          : {
+              uid,
+              name: firebaseUser.displayName || email.split('@')[0],
+              email,
+              mobile: '',
+              role: 'user'
+            };
+
+      saveMeditrustCachedUser(immediateProfile);
+      setUser(immediateProfile);
+
+      void loadFirestoreUserProfile(firebaseUser).then((synced) => {
+        if (synced) {
+          saveMeditrustCachedUser(synced);
+          setUser(synced);
+        }
+      });
+
       return { success: true };
     } catch (err: unknown) {
       const errorObj = err as { message?: string };
@@ -366,42 +384,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const provider = new GoogleAuthProvider();
     const userCredential = await signInWithPopup(auth, provider);
     const firebaseUser = userCredential.user;
+    const emailLower = (firebaseUser.email || '').toLowerCase().trim();
+    const displayName = firebaseUser.displayName || (emailLower ? emailLower.split('@')[0] : 'Google User');
 
-    let profile = await loadFirestoreUserProfile(firebaseUser);
+    // Immediately save session so onAuthStateChanged never races to sign out
+    saveMeditrustSession({ uid: firebaseUser.uid, email: emailLower, role: 'user' });
 
-    if (!profile) {
-      const displayName = firebaseUser.displayName || 'Google User';
-      profile = {
-        uid: firebaseUser.uid,
-        name: displayName,
-        email: firebaseUser.email || '',
-        mobile: '',
-        role: 'user'
-      };
+    const cached = getMeditrustCachedUser<UserProfile>();
+    const immediateProfile: UserProfile =
+      cached && cached.uid === firebaseUser.uid
+        ? cached
+        : {
+            uid: firebaseUser.uid,
+            name: displayName,
+            email: emailLower,
+            mobile: '',
+            role: 'user'
+          };
 
+    saveMeditrustCachedUser(immediateProfile);
+    setUser(immediateProfile);
+
+    // Sync/upsert Firestore profile in the background without blocking login redirect
+    void (async () => {
       try {
-        const now = new Date().toISOString();
-        const writePromise = setDoc(doc(db, 'users', firebaseUser.uid), {
-          uid: firebaseUser.uid,
-          name: displayName,
-          displayName,
-          email: firebaseUser.email?.toLowerCase().trim() || '',
-          role: 'user',
-          createdAt: now,
-          updatedAt: now
-        }, { merge: true });
-        await Promise.race([
-          writePromise,
-          new Promise((resolve) => setTimeout(resolve, 1500))
-        ]);
+        const synced = await loadFirestoreUserProfile(firebaseUser);
+        if (synced) {
+          saveMeditrustCachedUser(synced);
+          setUser(synced);
+        } else {
+          const now = new Date().toISOString();
+          await Promise.race([
+            setDoc(doc(db, 'users', firebaseUser.uid), {
+              uid: firebaseUser.uid,
+              name: displayName,
+              displayName,
+              email: emailLower,
+              role: 'user',
+              createdAt: now,
+              updatedAt: now
+            }, { merge: true }),
+            new Promise((resolve) => setTimeout(resolve, 1200))
+          ]);
+        }
       } catch (e) {
-        console.warn('[MediTrust AI] Google sign-in firestore write note:', e);
+        console.warn('[MediTrust AI] Google sign-in firestore background sync note:', e);
       }
-    }
+    })();
 
-    saveMeditrustSession({ uid: firebaseUser.uid, email: firebaseUser.email || '', role: 'user' });
-    saveMeditrustCachedUser(profile);
-    setUser(profile);
     return { success: true };
   };
 

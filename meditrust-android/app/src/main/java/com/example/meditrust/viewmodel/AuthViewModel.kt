@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -339,56 +340,70 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     if (authTask.isSuccessful) {
                         val firebaseUser = authTask.result?.user
                         val uid = firebaseUser?.uid ?: ""
-                        val email = firebaseUser?.email ?: account.email ?: ""
+                        val email = (firebaseUser?.email ?: account.email ?: "").trim().lowercase()
                         val rawName = firebaseUser?.displayName ?: account.displayName ?: "Google User"
 
-                        // Check Firestore for existing user document by UID
-                        firestore.collection("users").document(uid).get()
-                            .addOnSuccessListener { userDoc ->
-                                if (userDoc.exists()) {
-                                    db.setLoggedInUserEmail(email)
-                                    db.setLoggedInUserRole("user")
-                                    loadFirestoreUserProfile(uid, email, rawName) { prof ->
-                                        onResult(GoogleAuthResult.ExistingUser(prof.role))
-                                    }
-                                } else {
-                                    // Check if user already exists under the same email (e.g. registered with password)
-                                    firestore.collection("users")
-                                        .whereEqualTo("email", email.trim().lowercase())
-                                        .get()
-                                        .addOnSuccessListener { querySnapshot ->
-                                            if (!querySnapshot.isEmpty) {
-                                                val existingDoc = querySnapshot.documents[0]
-                                                val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
+                        val cached = db.getLoggedInUserProfile()
+                        val immediateProfile = if (cached != null && cached.uid == uid) {
+                            cached
+                        } else {
+                            UserProfile(
+                                uid = uid,
+                                name = rawName,
+                                email = email,
+                                mobile = "",
+                                role = "patient"
+                            )
+                        }
+                        db.setLoggedInUserEmail(email)
+                        db.setLoggedInUserRole("patient")
+                        db.saveLoggedInUserProfile(immediateProfile)
+                        _loggedInUser.value = immediateProfile
 
-                                                val userMap = hashMapOf<String, Any>(
-                                                    "uid" to uid,
-                                                    "name" to (existingDoc.getString("name") ?: rawName),
-                                                    "displayName" to (existingDoc.getString("displayName") ?: rawName),
-                                                    "email" to email.trim().lowercase(),
-                                                    "phone" to (existingDoc.getString("phone") ?: ""),
-                                                    "role" to "user",
-                                                    "updatedAt" to now
-                                                )
-                                                firestore.collection("users").document(uid).set(userMap)
+                        // Open Dashboard immediately after Google Auth succeeds; sync Firestore in background
+                        onResult(GoogleAuthResult.ExistingUser("patient"))
 
-                                                db.setLoggedInUserEmail(email)
-                                                db.setLoggedInUserRole("user")
-                                                loadFirestoreUserProfile(uid, email, rawName) { prof ->
-                                                    onResult(GoogleAuthResult.ExistingUser(prof.role))
-                                                }
-                                            } else {
-                                                onResult(GoogleAuthResult.NewUser(uid, rawName, email, "user"))
-                                            }
-                                        }
-                                        .addOnFailureListener {
-                                            onResult(GoogleAuthResult.NewUser(uid, rawName, email, "user"))
-                                        }
+                        viewModelScope.launch {
+                            try {
+                                val userDoc = withTimeoutOrNull(2000L) {
+                                    firestore.collection("users").document(uid).get().await()
                                 }
+                                if (userDoc != null && userDoc.exists()) {
+                                    loadFirestoreUserProfile(uid, email, rawName)
+                                } else {
+                                    val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
+                                    val userMap = hashMapOf<String, Any>(
+                                        "uid" to uid,
+                                        "name" to rawName.trim(),
+                                        "displayName" to rawName.trim(),
+                                        "email" to email,
+                                        "phone" to "",
+                                        "role" to "user",
+                                        "createdAt" to now,
+                                        "updatedAt" to now
+                                    )
+                                    val patientMap = hashMapOf<String, Any>(
+                                        "patientId" to uid,
+                                        "uid" to uid,
+                                        "name" to rawName.trim(),
+                                        "email" to email,
+                                        "phone" to "",
+                                        "age" to "30",
+                                        "gender" to "Not specified",
+                                        "bloodGroup" to "O+",
+                                        "role" to "user",
+                                        "createdAt" to now,
+                                        "updatedAt" to now
+                                    )
+                                    withTimeoutOrNull(2000L) {
+                                        firestore.collection("users").document(uid).set(userMap).await()
+                                        firestore.collection("patients").document(uid).set(patientMap).await()
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                android.util.Log.w("MediTrustAuth", "Background Google profile sync notice: ${e.message}")
                             }
-                            .addOnFailureListener {
-                                onResult(GoogleAuthResult.NewUser(uid, rawName, email, "user"))
-                            }
+                        }
                     } else {
                         val e = authTask.exception
                         val msg = if (e is FirebaseNetworkException) {
@@ -422,55 +437,56 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {}
     ) {
+        val cleanEmail = email.trim().lowercase()
         val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
 
         val userMap = hashMapOf<String, Any>(
             "uid" to uid,
             "name" to name.trim(),
             "displayName" to name.trim(),
-            "email" to email.trim().lowercase(),
+            "email" to cleanEmail,
             "phone" to "",
             "role" to "user",
             "createdAt" to now,
             "updatedAt" to now
         )
+        val patientMap = hashMapOf<String, Any>(
+            "patientId" to uid,
+            "uid" to uid,
+            "name" to name.trim(),
+            "email" to cleanEmail,
+            "phone" to "",
+            "age" to "30",
+            "gender" to "Not specified",
+            "bloodGroup" to "O+",
+            "role" to "user",
+            "createdAt" to now,
+            "updatedAt" to now
+        )
 
-        firestore.collection("users").document(uid).set(userMap)
-            .addOnSuccessListener {
-                val patientMap = hashMapOf<String, Any>(
-                    "patientId" to uid,
-                    "uid" to uid,
-                    "name" to name.trim(),
-                    "email" to email.trim().lowercase(),
-                    "phone" to "",
-                    "age" to "30",
-                    "gender" to "Not specified",
-                    "bloodGroup" to "O+",
-                    "role" to "user",
-                    "createdAt" to now,
-                    "updatedAt" to now
-                )
-                firestore.collection("patients").document(uid).set(patientMap)
-                    .addOnSuccessListener {
-                        val profile = UserProfile(
-                            uid = uid,
-                            name = name.trim(),
-                            email = email.trim().lowercase(),
-                            mobile = "",
-                            role = "user",
-                            age = "30",
-                            gender = "Not specified",
-                            bloodGroup = "O+"
-                        )
-                        db.setLoggedInUserEmail(email.trim().lowercase())
-                        db.setLoggedInUserRole("user")
-                        db.saveLoggedInUserProfile(profile)
-                        _loggedInUser.value = profile
-                        onSuccess()
-                    }
-                    .addOnFailureListener { e -> onError(e.localizedMessage ?: "Failed saving profile record.") }
-            }
-            .addOnFailureListener { e -> onError(e.localizedMessage ?: "Failed creating user record.") }
+        val profile = UserProfile(
+            uid = uid,
+            name = name.trim(),
+            email = cleanEmail,
+            mobile = "",
+            role = "patient",
+            age = "30",
+            gender = "Not specified",
+            bloodGroup = "O+"
+        )
+        db.setLoggedInUserEmail(cleanEmail)
+        db.setLoggedInUserRole("patient")
+        db.saveLoggedInUserProfile(profile)
+        _loggedInUser.value = profile
+
+        // Write to Firestore in background without blocking Dashboard navigation
+        try {
+            firestore.collection("users").document(uid).set(userMap)
+            firestore.collection("patients").document(uid).set(patientMap)
+        } catch (e: Exception) {
+            android.util.Log.w("MediTrustAuth", "Background Google registration Firestore notice: ${e.message}")
+        }
+        onSuccess()
     }
 
     // ==========================================
