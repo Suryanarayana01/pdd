@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Session, User as SupabaseUser } from '@supabase/supabase-js';
-import { supabase } from '../supabase';
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../supabase';
 import {
   saveMeditrustSession,
   getMeditrustSession,
@@ -387,6 +387,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithGoogle = async (): Promise<{ success: boolean }> => {
+    try {
+      const settingsResp = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      });
+      if (settingsResp.ok) {
+        const settingsJson = (await settingsResp.json()) as { external?: { google?: boolean } };
+        if (settingsJson?.external?.google === false) {
+          throw new Error(
+            'Google Sign-In is not enabled in Supabase yet. Enable Google under Supabase Dashboard -> Authentication -> Sign In / Providers -> Google (or sign in with Email & Password below).'
+          );
+        }
+      }
+    } catch (checkErr) {
+      if (checkErr instanceof Error && checkErr.message.includes('Google Sign-In is not enabled')) {
+        throw checkErr;
+      }
+    }
+
     const basePath = import.meta.env.BASE_URL.endsWith('/')
       ? import.meta.env.BASE_URL
       : `${import.meta.env.BASE_URL}/`;
@@ -400,7 +418,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error) {
       if (error.message.toLowerCase().includes('provider is not enabled')) {
         throw new Error(
-          'Google Sign-In is not enabled in Supabase Authentication Providers yet. Please enable Google under Supabase -> Authentication -> Providers, or sign in with Email & Password.'
+          'Google Sign-In is not enabled in Supabase Authentication Providers yet. Enable Google under Supabase -> Authentication -> Providers, or sign in with Email & Password.'
         );
       }
       throw error;
