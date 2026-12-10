@@ -27,28 +27,28 @@ export default function GoogleSignInButton({ onError, disabled = false }: Google
       let userFriendlyMessage = 'An error occurred during Google sign in.';
       const authErr = err as { code?: string; message?: string };
       if (authErr && authErr.code) {
-        switch (authErr.code) {
-          case 'auth/popup-closed-by-user':
-            userFriendlyMessage = 'Google sign in popup was closed. Please try again.';
-            break;
-          case 'auth/popup-blocked':
-            userFriendlyMessage = 'Google sign in popup was blocked by your browser. Please allow popups.';
-            break;
-          case 'auth/unauthorized-domain':
-            userFriendlyMessage = 'This domain is not authorized in Firebase Authentication. Add this domain under Firebase Console -> Authentication -> Settings -> Authorized domains.';
-            break;
-          case 'auth/api-key-not-valid':
-          case 'auth/invalid-api-key':
-            userFriendlyMessage = 'Firebase Web API key is not configured for this deployment. Add VITE_FIREBASE_* variables in GitHub Actions settings.';
-            break;
-          case 'auth/network-request-failed':
-            userFriendlyMessage = 'Network connection issue occurred. Please check your internet connection.';
-            break;
-          case 'auth/account-exists-with-different-credential':
-            userFriendlyMessage = 'An account already exists with the same email using a different sign-in method.';
-            break;
-          default:
-            userFriendlyMessage = authErr.message || userFriendlyMessage;
+        if (authErr.code.includes('api-key-not-valid') || authErr.code.includes('invalid-api-key')) {
+          userFriendlyMessage = 'Firebase Web API key is not configured for this GitHub Pages deployment. Add the 6 VITE_FIREBASE_* values in GitHub Repo Settings -> Secrets and variables -> Actions, then re-run the workflow.';
+        } else {
+          switch (authErr.code) {
+            case 'auth/popup-closed-by-user':
+              userFriendlyMessage = 'Google sign in popup was closed. Please try again.';
+              break;
+            case 'auth/popup-blocked':
+              userFriendlyMessage = 'Google sign in popup was blocked by your browser. Please allow popups.';
+              break;
+            case 'auth/unauthorized-domain':
+              userFriendlyMessage = 'This domain is not authorized in Firebase Authentication. Add suryanarayana01.github.io under Firebase Console -> Authentication -> Settings -> Authorized domains.';
+              break;
+            case 'auth/network-request-failed':
+              userFriendlyMessage = 'Network connection issue occurred. Please check your internet connection.';
+              break;
+            case 'auth/account-exists-with-different-credential':
+              userFriendlyMessage = 'An account already exists with the same email using a different sign-in method.';
+              break;
+            default:
+              userFriendlyMessage = authErr.message || userFriendlyMessage;
+          }
         }
       }
       onError(userFriendlyMessage);
