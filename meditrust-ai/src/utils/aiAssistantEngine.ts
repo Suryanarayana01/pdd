@@ -6,7 +6,37 @@ export interface BotMessage {
   sender: 'user' | 'ai';
   content: string;
   isEmergency?: boolean;
+  provider?: 'gemini' | 'clinical-engine' | 'safety-guard';
   timestamp: string;
+}
+
+export const GEMINI_STORAGE_KEY = 'meditrust_ai_gemini_api_key';
+
+export function getConfiguredGeminiKey(): string {
+  try {
+    const saved = typeof window !== 'undefined' ? localStorage.getItem(GEMINI_STORAGE_KEY) : '';
+    if (saved && saved.trim()) return saved.trim();
+  } catch {
+    // Ignore storage access errors
+  }
+  const envKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
+  if (envKey && envKey.trim() && !envKey.includes('your_gemini_api_key')) {
+    return envKey.trim();
+  }
+  return '';
+}
+
+export function saveGeminiApiKey(key: string): void {
+  try {
+    const clean = key.trim();
+    if (clean) {
+      localStorage.setItem(GEMINI_STORAGE_KEY, clean);
+    } else {
+      localStorage.removeItem(GEMINI_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 const EMERGENCY_KEYWORDS = [
@@ -321,5 +351,153 @@ export function processHealthQuestion(
       '',
       'Remember: this assistant provides informational educational guidance and does not replace a licensed physician.',
     ].join('\n'),
+  };
+}
+
+function buildPatientContextSummary(
+  results: PredictionResults | null,
+  assessment: AssessmentData | null,
+): string {
+  if (!results || !assessment) {
+    return 'Patient Assessment Context: No assessment submitted yet.';
+  }
+
+  const bmi = computeBmi(assessment);
+  const allEntries = getAllDiseaseEntries(results, assessment);
+  const riskLines = allEntries
+    .map((entry) => {
+      const factors = entry.prediction.contributingFactors
+        .map((f) => `${f.name}: ${f.weight > 0 ? `+${f.weight}` : f.weight} pts`)
+        .join(', ');
+      return `- ${entry.title}: ${entry.prediction.riskPercentage}% (${entry.prediction.riskLevel}) | Insight: ${entry.prediction.primaryInsight} | Factors: ${factors}`;
+    })
+    .join('\n');
+
+  return [
+    'Patient Health Assessment Context:',
+    `- Demographics & Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BMI ${bmi ?? 'N/A'} kg/m², BP ${assessment.bloodPressure} mmHg, Fasting Glucose ${assessment.bloodSugar} mg/dL, Resting HR ${assessment.heartRate} bpm`,
+    `- Lifestyle: Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}`,
+    `- Current Symptoms: ${assessment.symptoms.length > 0 ? assessment.symptoms.join(', ') : 'None reported'}`,
+    '- AI Predictive Risk Summary:',
+    riskLines,
+  ].join('\n');
+}
+
+export async function askGeminiHealthBot(
+  query: string,
+  recentMessages: BotMessage[],
+  results: PredictionResults | null,
+  assessment: AssessmentData | null,
+): Promise<Omit<BotMessage, 'id' | 'timestamp'>> {
+  const q = query.trim().toLowerCase();
+
+  // Safety-first: handle critical red-flag symptoms immediately without network delay
+  if (EMERGENCY_KEYWORDS.some((kw) => q.includes(kw))) {
+    return {
+      ...processHealthQuestion(query, results, assessment),
+      provider: 'safety-guard',
+    };
+  }
+
+  const apiKey = getConfiguredGeminiKey();
+  const contextSummary = buildPatientContextSummary(results, assessment);
+  const historyLines = recentMessages
+    .slice(-6)
+    .map((m) => `${m.sender === 'user' ? 'Patient' : 'Assistant'}: ${m.content}`)
+    .join('\n');
+
+  if (apiKey) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const systemPrompt = [
+        'You are MediTrust AI Health Bot, a clear, empathetic, educational patient health assistant.',
+        'Use the patient health assessment metrics, symptoms, and 6 disease risk predictions provided below to answer clearly.',
+        'Never fabricate test accuracy numbers or claim to provide an official medical diagnosis or prescription.',
+        'Remind the patient to consult a licensed physician for clinical decisions, and escalate red-flag symptoms immediately.',
+      ].join(' ');
+
+      const payload = {
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `${contextSummary}\n\nRecent Conversation:\n${historyLines}\n\nCurrent Patient Question: ${query.trim()}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 550,
+        },
+      };
+
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      if (resp.ok) {
+        const data = await resp.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) {
+          return {
+            sender: 'ai',
+            content: text,
+            provider: 'gemini',
+          };
+        }
+      }
+    } catch {
+      // Fallback smoothly to local clinical engine
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  // Try localhost FastAPI /chat proxy if running locally without a frontend key
+  const isLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (!apiKey && isLocalhost) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2000);
+    try {
+      const resp = await fetch('http://127.0.0.1:8000/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: query.trim(),
+          context: `${contextSummary}\n\nRecent Conversation:\n${historyLines}`,
+        }),
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.reply) {
+          return {
+            sender: 'ai',
+            content: String(data.reply),
+            provider: 'gemini',
+          };
+        }
+      }
+    } catch {
+      // Local backend unavailable or unconfigured; use clinical fallback engine
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  return {
+    ...processHealthQuestion(query, results, assessment),
+    provider: 'clinical-engine',
   };
 }

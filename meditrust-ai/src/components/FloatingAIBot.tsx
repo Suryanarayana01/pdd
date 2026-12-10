@@ -4,10 +4,11 @@ import { Bot, X, Send, Maximize2, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useHealthContext } from '../context/HealthContext';
 import {
+  askGeminiHealthBot,
   createMessageId,
   createTimestamp,
+  getConfiguredGeminiKey,
   getSuggestedQuestions,
-  processHealthQuestion,
   type BotMessage,
 } from '../utils/aiAssistantEngine';
 
@@ -16,6 +17,7 @@ export default function FloatingAIBot() {
   const { assessmentData, predictionResults } = useHealthContext();
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<BotMessage[]>(() => [
     {
@@ -32,39 +34,46 @@ export default function FloatingAIBot() {
     if (isOpen) {
       listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, isThinking]);
 
-  // Show only for authenticated patient sessions and hide when already on the full AI Bot page
   if (!isAuthenticated || location.pathname === '/ai-assistant') {
     return null;
   }
 
   const suggestions = getSuggestedQuestions(predictionResults).slice(0, 3);
+  const geminiConnected = Boolean(getConfiguredGeminiKey());
 
-  const sendMessage = (promptText?: string) => {
+  const sendMessage = async (promptText?: string) => {
     const text = (promptText ?? input).trim();
-    if (!text) return;
+    if (!text || isThinking) return;
 
-    const reply = processHealthQuestion(text, predictionResults, assessmentData);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: createMessageId('fu'),
-        sender: 'user',
-        content: text,
-        timestamp: createTimestamp(),
-      },
-      {
-        id: createMessageId('fa'),
-        sender: 'ai',
-        content: reply.content,
-        isEmergency: reply.isEmergency,
-        timestamp: createTimestamp(),
-      },
-    ]);
-
+    const userMsg: BotMessage = {
+      id: createMessageId('fu'),
+      sender: 'user',
+      content: text,
+      timestamp: createTimestamp(),
+    };
+    setMessages((prev) => [...prev, userMsg]);
     if (!promptText) {
       setInput('');
+    }
+    setIsThinking(true);
+
+    try {
+      const reply = await askGeminiHealthBot(text, messages, predictionResults, assessmentData);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createMessageId('fa'),
+          sender: 'ai',
+          content: reply.content,
+          isEmergency: reply.isEmergency,
+          provider: reply.provider,
+          timestamp: createTimestamp(),
+        },
+      ]);
+    } finally {
+      setIsThinking(false);
     }
   };
 
@@ -78,14 +87,16 @@ export default function FloatingAIBot() {
               <Bot size={18} />
               <div>
                 <p className="text-sm font-bold leading-tight">MediTrust AI Bot</p>
-                <p className="text-[10px] text-teal-100">Patient Health Assistant</p>
+                <p className="text-[10px] text-teal-100">
+                  {geminiConnected ? 'Powered by Gemini 2.5 Flash' : 'Patient Health Assistant'}
+                </p>
               </div>
             </div>
             <div className="flex items-center gap-1">
               <Link
                 to="/ai-assistant"
                 onClick={() => setIsOpen(false)}
-                title="Open Full View"
+                title="Open Full View & Gemini Settings"
                 className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
               >
                 <Maximize2 size={14} />
@@ -129,6 +140,9 @@ export default function FloatingAIBot() {
                 </div>
               );
             })}
+            {isThinking && (
+              <p className="text-[11px] font-semibold text-teal-700">Thinking...</p>
+            )}
           </div>
 
           {/* Quick Chips */}
@@ -137,8 +151,9 @@ export default function FloatingAIBot() {
               <button
                 key={q}
                 type="button"
-                onClick={() => sendMessage(q)}
-                className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 font-medium transition-colors cursor-pointer"
+                disabled={isThinking}
+                onClick={() => void sendMessage(q)}
+                className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-teal-50 disabled:opacity-50 text-slate-700 hover:text-teal-700 font-medium transition-colors cursor-pointer"
               >
                 {q}
               </button>
@@ -149,7 +164,7 @@ export default function FloatingAIBot() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              sendMessage();
+              void sendMessage();
             }}
             className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2"
           >
@@ -162,7 +177,7 @@ export default function FloatingAIBot() {
             />
             <button
               type="submit"
-              disabled={!input.trim()}
+              disabled={!input.trim() || isThinking}
               aria-label="Send message"
               className="p-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-200 text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
             >

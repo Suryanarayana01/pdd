@@ -9,15 +9,20 @@ import {
   RotateCcw,
   User,
   ShieldAlert,
+  KeyRound,
+  Check,
+  X,
 } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
 import { getAllDiseaseEntries } from '../utils/mockAIEngine';
 import {
+  askGeminiHealthBot,
   createMessageId,
   createTimestamp,
+  getConfiguredGeminiKey,
   getSuggestedQuestions,
-  processHealthQuestion,
+  saveGeminiApiKey,
   type BotMessage,
 } from '../utils/aiAssistantEngine';
 
@@ -25,12 +30,18 @@ export default function AIAssistant() {
   const { assessmentData, predictionResults } = useHealthContext();
   const { user } = useAuth();
   const [input, setInput] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [showKeyConfig, setShowKeyConfig] = useState(false);
+  const [hasGeminiKey, setHasGeminiKey] = useState(() => Boolean(getConfiguredGeminiKey()));
+  const [keyDraft, setKeyDraft] = useState(() => getConfiguredGeminiKey());
+
   const [messages, setMessages] = useState<BotMessage[]>(() => [
     {
       id: 'welcome',
       sender: 'ai',
+      provider: getConfiguredGeminiKey() ? 'gemini' : 'clinical-engine',
       timestamp: createTimestamp(),
-      content: `Hello ${user?.name?.split(' ')[0] || 'there'}! I am your MediTrust AI Health Assistant. I can explain your Diabetes, Hypertension, and Heart Disease risk predictions, highlight your contributing factors, and share preventive lifestyle tips. How can I help today?`,
+      content: `Hello ${user?.name?.split(' ')[0] || 'there'}! I am your MediTrust AI Health Assistant powered by Gemini with local clinical fallback. Ask me about your 6 disease risk profiles, contributing factors, symptoms, or preventive steps.`,
     },
   ]);
 
@@ -42,11 +53,11 @@ export default function AIAssistant() {
       top: scrollRef.current.scrollHeight,
       behavior: 'smooth',
     });
-  }, [messages]);
+  }, [messages, isThinking]);
 
-  const handleSend = (questionText?: string) => {
+  const handleSend = async (questionText?: string) => {
     const text = (questionText ?? input).trim();
-    if (!text) return;
+    if (!text || isThinking) return;
 
     const userMsg: BotMessage = {
       id: createMessageId('user'),
@@ -55,19 +66,35 @@ export default function AIAssistant() {
       timestamp: createTimestamp(),
     };
 
-    const reply = processHealthQuestion(text, predictionResults, assessmentData);
-    const botMsg: BotMessage = {
-      id: createMessageId('ai'),
-      sender: 'ai',
-      content: reply.content,
-      isEmergency: reply.isEmergency,
-      timestamp: createTimestamp(),
-    };
-
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
     if (!questionText) {
       setInput('');
     }
+    setIsThinking(true);
+
+    try {
+      const reply = await askGeminiHealthBot(text, messages, predictionResults, assessmentData);
+      const botMsg: BotMessage = {
+        id: createMessageId('ai'),
+        sender: 'ai',
+        content: reply.content,
+        isEmergency: reply.isEmergency,
+        provider: reply.provider,
+        timestamp: createTimestamp(),
+      };
+      setMessages((prev) => [...prev, botMsg]);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleSaveKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveGeminiApiKey(keyDraft);
+    const active = Boolean(getConfiguredGeminiKey());
+    setHasGeminiKey(active);
+    setShowKeyConfig(false);
   };
 
   const handleReset = () => {
@@ -75,6 +102,7 @@ export default function AIAssistant() {
       {
         id: createMessageId('welcome'),
         sender: 'ai',
+        provider: hasGeminiKey ? 'gemini' : 'clinical-engine',
         timestamp: createTimestamp(),
         content:
           'Chat cleared. Ask me anything about your overall predictions, specific disease risks, vital signs, or lifestyle habits.',
@@ -91,16 +119,35 @@ export default function AIAssistant() {
             <Bot size={26} />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              MediTrust AI Health Bot
-            </h1>
-            <p className="text-xs font-medium text-slate-500">
-              Patient-focused interactive assistant for prediction insights & preventive guidance
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                MediTrust AI Health Bot
+              </h1>
+              <span
+                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                  hasGeminiKey
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                {hasGeminiKey ? 'Gemini AI Connected' : 'Clinical Fallback (Add Gemini Key)'}
+              </span>
+            </div>
+            <p className="text-xs font-medium text-slate-500 mt-0.5">
+              Gemini-enabled interactive assistant for prediction insights & preventive guidance
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setShowKeyConfig((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <KeyRound size={14} className="text-teal-600" />
+            {hasGeminiKey ? 'Gemini Key Set' : 'Connect Gemini Key'}
+          </button>
           {!predictionResults && (
             <Link
               to="/assessment"
@@ -119,6 +166,42 @@ export default function AIAssistant() {
         </div>
       </div>
 
+      {/* Optional Runtime Gemini API Key Panel */}
+      {showKeyConfig && (
+        <form
+          onSubmit={handleSaveKey}
+          className="mb-5 p-4 rounded-2xl bg-white border border-teal-200 shadow-xs flex flex-col sm:flex-row sm:items-center gap-3"
+        >
+          <div className="flex-1">
+            <label className="block text-xs font-bold text-slate-800 mb-1">
+              Google Gemini API Key (stored locally in your browser only)
+            </label>
+            <input
+              type="password"
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+              placeholder="Paste AIza... key from Google AI Studio (leave blank to clear)"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Check size={14} /> Save Key
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowKeyConfig(false)}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              <X size={14} /> Close
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Educational Medical Disclaimer Banner */}
       <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 shadow-xs">
         <AlertTriangle size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
@@ -129,7 +212,6 @@ export default function AIAssistant() {
 
       {/* Main Chat Container */}
       <div className="glass-card rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col bg-white">
-        {/* Snapshot Context Strip */}
         {predictionResults && (
           <div className="px-5 py-3 bg-slate-50 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-slate-700">
@@ -185,13 +267,18 @@ export default function AIAssistant() {
                     </div>
                   )}
                   <p>{msg.content}</p>
-                  <span
-                    className={`block text-[10px] mt-1.5 ${
-                      isUser ? 'text-teal-100 text-right' : 'text-slate-400'
-                    }`}
-                  >
-                    {msg.timestamp}
-                  </span>
+                  <div className="flex items-center justify-between gap-3 mt-1.5">
+                    {!isUser && msg.provider === 'gemini' && (
+                      <span className="text-[10px] font-bold text-teal-600">Gemini 2.5 Flash</span>
+                    )}
+                    <span
+                      className={`text-[10px] ml-auto ${
+                        isUser ? 'text-teal-100' : 'text-slate-400'
+                      }`}
+                    >
+                      {msg.timestamp}
+                    </span>
+                  </div>
                 </div>
 
                 {isUser && (
@@ -202,6 +289,13 @@ export default function AIAssistant() {
               </div>
             );
           })}
+
+          {isThinking && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-teal-700 px-2">
+              <div className="w-4 h-4 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
+              <span>MediTrust AI is analyzing your question...</span>
+            </div>
+          )}
         </div>
 
         {/* Suggested Quick Prompts */}
@@ -214,8 +308,9 @@ export default function AIAssistant() {
               <button
                 key={q}
                 type="button"
-                onClick={() => handleSend(q)}
-                className="text-xs font-medium px-3 py-1.5 rounded-full bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-800 border border-slate-200 hover:border-teal-300 transition-colors cursor-pointer"
+                disabled={isThinking}
+                onClick={() => void handleSend(q)}
+                className="text-xs font-medium px-3 py-1.5 rounded-full bg-white hover:bg-teal-50 disabled:opacity-50 text-slate-700 hover:text-teal-800 border border-slate-200 hover:border-teal-300 transition-colors cursor-pointer"
               >
                 {q}
               </button>
@@ -227,7 +322,7 @@ export default function AIAssistant() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            handleSend();
+            void handleSend();
           }}
           className="p-4 bg-white border-t border-slate-200 flex items-center gap-3"
         >
@@ -235,13 +330,13 @@ export default function AIAssistant() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about diabetes, blood pressure, heart risk, BMI, or symptoms..."
+            placeholder="Ask Gemini about diabetes, stroke, kidney, respiratory, or vitals..."
             aria-label="Ask MediTrust AI Bot"
             className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
           />
           <button
             type="submit"
-            disabled={!input.trim()}
+            disabled={!input.trim() || isThinking}
             className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <Send size={16} />

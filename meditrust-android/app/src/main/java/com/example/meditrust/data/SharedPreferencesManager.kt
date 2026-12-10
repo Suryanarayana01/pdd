@@ -241,6 +241,19 @@ class SharedPreferencesManager(context: Context) {
         }
     }
 
+    fun getGeminiApiKey(): String {
+        return prefs.getString("medi_gemini_api_key", "") ?: ""
+    }
+
+    fun saveGeminiApiKey(key: String) {
+        val clean = key.trim()
+        if (clean.isEmpty()) {
+            prefs.edit().remove("medi_gemini_api_key").apply()
+        } else {
+            prefs.edit().putString("medi_gemini_api_key", clean).apply()
+        }
+    }
+
     fun clearSession() {
         prefs.edit()
             .remove(KEY_CURRENT_USER_EMAIL)

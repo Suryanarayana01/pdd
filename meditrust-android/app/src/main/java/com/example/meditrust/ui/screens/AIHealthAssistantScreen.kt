@@ -10,27 +10,43 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
+import com.example.meditrust.BuildConfig
+import com.example.meditrust.data.SharedPreferencesManager
+import com.example.meditrust.model.AssessmentData
 import com.example.meditrust.model.PredictionResults
 import com.example.meditrust.ui.theme.*
+import com.example.meditrust.utils.MockAIEngine
 import com.example.meditrust.viewmodel.HealthViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.ui.text.style.TextOverflow
 
 data class ChatMessage(
     val sender: String, // "user" or "ai"
     val content: String,
-    val isEmergency: Boolean = false
+    val isEmergency: Boolean = false,
+    val provider: String = "clinical-engine"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,13 +59,22 @@ fun AIHealthAssistantScreen(
     val assessmentData = healthViewModel.assessmentData.collectAsState().value
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefs = remember { SharedPreferencesManager(context) }
+
+    var savedKey by remember { mutableStateOf(prefs.getGeminiApiKey()) }
+    val activeApiKey = savedKey.ifBlank { BuildConfig.GEMINI_API_KEY }
+    val isGeminiConnected = activeApiKey.isNotBlank()
+    var showKeyDialog by remember { mutableStateOf(false) }
+    var isThinking by remember { mutableStateOf(false) }
 
     var textInput by remember { mutableStateOf("") }
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
                 sender = "ai",
-                content = "Hello! I am your MediTrust AI Health Assistant. I analyze your completed health assessments and risk predictions to explain parameters, risk percentages, and lifestyle adjustments. How can I help you today?"
+                provider = if (activeApiKey.isNotBlank()) "gemini" else "clinical-engine",
+                content = "Hello! I am your MediTrust AI Health Assistant powered by Gemini with local clinical fallback. Ask me about your 6 disease risk profiles, symptoms, or preventive steps."
             )
         )
     }
@@ -69,18 +94,27 @@ fun AIHealthAssistantScreen(
     }
 
     fun handleSend(question: String) {
-        if (question.isBlank()) return
-        messages.add(ChatMessage(sender = "user", content = question))
-        
-        // Process AI Answer
-        val answer = processQuestion(question, predictionResults, assessmentData)
-        messages.add(answer)
-
+        val trimmed = question.trim()
+        if (trimmed.isBlank() || isThinking) return
+        val recentHistory = messages.toList()
+        messages.add(ChatMessage(sender = "user", content = trimmed))
         textInput = ""
+
         scope.launch {
             if (messages.isNotEmpty()) {
                 listState.animateScrollToItem(messages.size - 1)
             }
+            isThinking = true
+            val answer = askGeminiOrFallback(
+                query = trimmed,
+                recentMessages = recentHistory,
+                results = predictionResults,
+                assessment = assessmentData,
+                apiKey = activeApiKey
+            )
+            messages.add(answer)
+            isThinking = false
+            listState.animateScrollToItem(messages.size - 1)
         }
     }
 
@@ -88,11 +122,20 @@ fun AIHealthAssistantScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "AI Health Assistant",
-                        fontWeight = FontWeight.Bold,
-                        color = DarkNavy
-                    )
+                    Column {
+                        Text(
+                            text = "AI Health Assistant",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = DarkNavy
+                        )
+                        Text(
+                            text = if (isGeminiConnected) "Gemini 2.5 Flash Connected" else "Offline Clinical Mode • Tap Key",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isGeminiConnected) EmeraldAlert else SlateMedium
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -100,6 +143,15 @@ fun AIHealthAssistantScreen(
                             imageVector = Icons.Default.ArrowBack,
                             contentDescription = "Back",
                             tint = DarkNavy
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showKeyDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = "Configure Gemini Key",
+                            tint = MedicalTeal
                         )
                     }
                 },
@@ -222,22 +274,175 @@ fun AIHealthAssistantScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
                         onClick = { handleSend(textInput) },
-                        enabled = textInput.isNotBlank(),
+                        enabled = textInput.isNotBlank() && !isThinking,
                         colors = IconButtonDefaults.iconButtonColors(
                             containerColor = MedicalTeal,
                             disabledContainerColor = SlateLight
                         ),
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send",
-                            tint = Color.White
-                        )
+                        if (isThinking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Send",
+                                tint = Color.White
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showKeyDialog) {
+        var keyDraft by remember { mutableStateOf(savedKey) }
+        Dialog(onDismissRequest = { showKeyDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White,
+                modifier = Modifier.fillMaxWidth().padding(8.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Connect Google Gemini",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DarkNavy
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Paste your Gemini API key from Google AI Studio (stored locally on this device only).",
+                        fontSize = 12.sp,
+                        color = SlateMedium
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = keyDraft,
+                        onValueChange = { keyDraft = it },
+                        label = { Text("Gemini API Key") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showKeyDialog = false },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                prefs.saveGeminiApiKey(keyDraft)
+                                savedKey = prefs.getGeminiApiKey()
+                                showKeyDialog = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Save", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+suspend fun askGeminiOrFallback(
+    query: String,
+    recentMessages: List<ChatMessage>,
+    results: PredictionResults?,
+    assessment: AssessmentData?,
+    apiKey: String
+): ChatMessage {
+    val q = query.lowercase(Locale.US)
+    val emergencyKeywords = listOf(
+        "chest pain", "shortness of breath", "dizziness", "heart attack", "stroke",
+        "paralysis", "bleeding", "unconscious", "cannot breathe", "fainting",
+        "seizure", "numbness", "severe pain"
+    )
+    if (emergencyKeywords.any { q.contains(it) }) {
+        return processQuestion(query, results, assessment)
+    }
+
+    if (apiKey.isBlank()) {
+        return processQuestion(query, results, assessment)
+    }
+
+    return withContext(Dispatchers.IO) {
+        try {
+            val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$encodedKey")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                connectTimeout = 10000
+                readTimeout = 12000
+                doOutput = true
+            }
+
+            val contextText = if (results != null && assessment != null) {
+                val allConditions = MockAIEngine.getAllConditionEntries(results, assessment)
+                    .joinToString("\n") { (label, pred) ->
+                        "- $label: ${pred.riskPercentage}% (${pred.riskLevel}) | ${pred.primaryInsight}"
+                    }
+                "Patient Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, HR ${assessment.heartRate} bpm, Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}, Symptoms=${assessment.symptoms.joinToString(", ").ifBlank { "None" }}\nAI Risk Predictions:\n$allConditions"
+            } else {
+                "No health assessment submitted yet."
+            }
+
+            val historyText = recentMessages.takeLast(6).joinToString("\n") { m ->
+                val who = if (m.sender == "user") "Patient" else "Assistant"
+                "$who: ${m.content}"
+            }
+
+            val payload = JSONObject().apply {
+                put("system_instruction", JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", "You are MediTrust AI Health Assistant for patients. Explain predictions, contributing factors, and preventive habits clearly and safely without diagnosing or prescribing medication.")))
+                })
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", "$contextText\n\nRecent Chat:\n$historyText\n\nPatient Question: $query")))
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.4)
+                    put("maxOutputTokens", 500)
+                })
+            }
+
+            conn.outputStream.use { os ->
+                os.write(payload.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            if (conn.responseCode in 200..299) {
+                val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(responseStr)
+                val replyText = json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text", "")
+                    ?.trim()
+                if (!replyText.isNullOrBlank()) {
+                    return@withContext ChatMessage(
+                        sender = "ai",
+                        content = replyText,
+                        provider = "gemini"
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("MediTrustGemini", "Gemini fallback: ${e.message}")
+        }
+        processQuestion(query, results, assessment)
     }
 }
 
