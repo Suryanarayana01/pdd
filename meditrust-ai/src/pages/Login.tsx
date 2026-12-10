@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Eye, EyeOff, Activity, Lock, Mail } from 'lucide-react';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function Login() {
   const [emailOrMobile, setEmailOrMobile] = useState('');
@@ -191,7 +192,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full flex justify-center py-2.75 px-4 border border-transparent text-sm font-bold rounded-xl text-white bg-teal-600 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 disabled:opacity-50 cursor-pointer shadow-md shadow-teal-600/25 transition-all"
+              className="w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-white bg-teal-600 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 disabled:opacity-50 cursor-pointer shadow-md shadow-teal-600/25 transition-all"
             >
               {isSubmitting ? (
                 <span className="flex items-center gap-2">
@@ -204,6 +205,11 @@ export default function Login() {
             </button>
           </div>
         </form>
+
+        <GoogleSignInButton
+          disabled={isSubmitting}
+          onError={(msg) => setError(msg || null)}
+        />
 
         {/* Register Link */}
         <div className="text-center pt-3 border-t border-slate-100">

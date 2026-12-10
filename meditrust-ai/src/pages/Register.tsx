@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Eye, EyeOff, User } from 'lucide-react';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function Register() {
   // Common Fields
@@ -293,6 +294,11 @@ export default function Register() {
             </button>
           </div>
         </form>
+
+        <GoogleSignInButton
+          disabled={isSubmitting}
+          onError={(msg) => setError(msg || null)}
+        />
       </div>
     </div>
   );

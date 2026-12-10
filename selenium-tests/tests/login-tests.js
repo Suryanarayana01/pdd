@@ -79,6 +79,13 @@ async function runTests() {
         await loginLink.click();
         console.log("Successfully navigated to login page.");
 
+        // Verify Continue with Google button is present on Login page
+        await driver.wait(
+            until.elementLocated(By.xpath("//button[contains(., 'Continue with Google')]")),
+            5000
+        );
+        console.log("SUCCESS: Continue with Google button is visible on Login page.");
+
         // Test 2: Blank Validation Test
         console.log("\n[Test 2] Submitting empty form fields...");
         const submitBtn = await driver.findElement(By.css("button[type='submit']"));

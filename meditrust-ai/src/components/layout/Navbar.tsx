@@ -47,6 +47,7 @@ export default function Navbar() {
                 <Link to="/prediction" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">AI Prediction</Link>
                 <Link to="/explain-ai" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Explainable AI</Link>
                 <Link to="/reports" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Reports</Link>
+                <Link to="/settings" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Settings</Link>
               </>
             ) : (
               <>
@@ -106,7 +107,7 @@ export default function Navbar() {
                   )}
                 </div>
 
-                <span className="text-slate-700 font-semibold">{user?.name || user?.email}</span>
+                <Link to="/profile" className="text-slate-700 hover:text-teal-600 font-semibold transition-colors">{user?.name || user?.email}</Link>
                 <button 
                   onClick={handleLogout} 
                   className="text-slate-600 hover:text-teal-600 font-medium transition-colors cursor-pointer bg-transparent border-none"
@@ -147,6 +148,7 @@ export default function Navbar() {
                 <Link to="/prediction" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">AI Prediction</Link>
                 <Link to="/explain-ai" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Explainable AI</Link>
                 <Link to="/reports" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Reports</Link>
+                <Link to="/settings" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Settings</Link>
               </>
             ) : (
               <>
@@ -156,9 +158,9 @@ export default function Navbar() {
             <div className="mt-4 pt-4 border-t border-slate-200">
               {loading ? null : isAuthenticated ? (
                 <>
-                  <div className="px-3 py-2 text-base font-medium text-slate-900 border-b border-slate-100">
+                  <Link to="/profile" onClick={() => setIsOpen(false)} className="block px-3 py-2 text-base font-medium text-slate-900 hover:text-teal-600 border-b border-slate-100">
                     {user?.name || user?.email}
-                  </div>
+                  </Link>
                   <button 
                     onClick={() => {
                       setIsOpen(false);
