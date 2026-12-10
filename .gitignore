@@ -9,6 +9,12 @@ dist/
 build/
 /meditrust-ai/dist/
 /meditrust-android/app/build/
+/meditrust-android/app/build_old_*/
+/meditrust-android/Test Results - *.html
+
+# Python caches
+__pycache__/
+*.pyc
 
 # Tools
 mingit/

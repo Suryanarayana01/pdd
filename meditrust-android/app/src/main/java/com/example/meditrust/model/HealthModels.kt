@@ -60,32 +60,6 @@ data class UserProfile(
     }
 }
 
-data class DoctorProfile(
-    val uid: String = "",
-    val doctorId: String = uid,
-    val name: String = "",
-    val email: String = "",
-    val phone: String = "",
-    val specialization: String = "General Medicine",
-    val specialty: String = "General Medicine",
-    val qualification: String = "MBBS, MD",
-    val experience: String = "5 Yrs",
-    val yearsOfExperience: Int = 5,
-    val medicalLicenseNumber: String = "MED-VERIFIED",
-    val hospital: String = "MediTrust Healthcare Network",
-    val location: String = "MediTrust Healthcare Network",
-    val profileImage: String = "",
-    val availability: String = "Mon - Sat, 09:00 AM - 05:00 PM",
-    val isAvailable: Boolean = true,
-    val isActive: Boolean = true,
-    val gender: String = "Doctor",
-    val role: String = "doctor",
-    val rating: Double = 4.9,
-    val reviews: Int = 25,
-    val fee: Int = 800,
-    val createdAt: String = ""
-)
-
 data class PatientProfile(
     val uid: String = "",
     val name: String = "",
@@ -95,74 +69,6 @@ data class PatientProfile(
     val gender: String = "",
     val bloodGroup: String = "",
     val role: String = "patient"
-)
-
-data class Appointment(
-    val id: String = "",
-    val appointmentId: String = id,
-    val doctorId: String = "",
-    val doctorName: String = "",
-    val doctorSpecialization: String = "General Medicine",
-    val doctorHospital: String = "MediTrust Healthcare Network",
-    val patientId: String = "",
-    val patientName: String = "",
-    val patientEmail: String = "",
-    val patientPhone: String = "",
-    val patientAge: String = "30",
-    val patientGender: String = "Patient",
-    val patientBloodType: String = "O+",
-    val date: String = "Today",
-    val startTime: String = "10:00 AM",
-    val endTime: String = "10:30 AM",
-    val appointmentDate: String = date,
-    val appointmentTime: String = startTime,
-    val reason: String = "Consultation Request",
-    val notes: String = "",
-    val type: String = "Video",
-    val status: String = "PENDING", // PENDING, CONFIRMED, REJECTED, COMPLETED, CANCELLED
-    val meetingId: String = "",
-    val meetingLink: String = "",
-    val callStartedAt: String = "",
-    val callEndedAt: String = "",
-    val durationMinutes: Int = 0,
-    val recommendation: String = "",
-    val prescriptionNotes: String = "",
-    val createdAt: String = "",
-    val updatedAt: String = ""
-)
-
-data class DoctorPatientRelation(
-    val id: String = "",
-    val doctorId: String = "",
-    val doctorName: String = "",
-    val doctorSpecialization: String = "General Medicine",
-    val doctorHospital: String = "MediTrust Healthcare Network",
-    val patientId: String = "",
-    val patientName: String = "",
-    val patientEmail: String = "",
-    val patientPhone: String = "",
-    val patientAge: String = "",
-    val patientGender: String = "",
-    val patientBloodType: String = "O+",
-    val symptoms: List<String> = emptyList(),
-    val predictionName: String = "",
-    val predictionProbability: Int = 50,
-    val reason: String = "",
-    val appointmentDate: String = "Today",
-    val appointmentTime: String = "10:00 AM",
-    val type: String = "Video",
-    val status: String = "pending",
-    val meetingId: String = "",
-    val meetingLink: String = "",
-    val recommendation: String = "",
-    val prescriptionNotes: String = "",
-    val createdAt: String = "",
-    val updatedAt: String = ""
-)
-
-data class TimeSlot(
-    val time: String,
-    val isBooked: Boolean = false
 )
 
 data class AssessmentData(
