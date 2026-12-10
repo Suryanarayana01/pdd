@@ -51,7 +51,11 @@ export default function GoogleSignInButton({ onError, disabled = false }: Google
           }
         }
       } else if (authErr?.message) {
-        userFriendlyMessage = authErr.message;
+        if (authErr.message.includes('Illegal url') || authErr.message.includes('copy%20')) {
+          userFriendlyMessage = 'Invalid Firebase configuration in GitHub Actions Variables. Update VITE_FIREBASE_* in GitHub Settings -> Variables -> Actions and re-run the workflow.';
+        } else {
+          userFriendlyMessage = authErr.message;
+        }
       }
       onError(userFriendlyMessage);
     } finally {
