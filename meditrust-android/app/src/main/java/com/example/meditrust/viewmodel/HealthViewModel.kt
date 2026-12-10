@@ -31,6 +31,9 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     private val _predictionHistory = MutableStateFlow<List<PredictionResults>>(emptyList())
     val predictionHistory: StateFlow<List<PredictionResults>> = _predictionHistory.asStateFlow()
 
+    private val _isGeneratingPrediction = MutableStateFlow(false)
+    val isGeneratingPrediction: StateFlow<Boolean> = _isGeneratingPrediction.asStateFlow()
+
     private val _notifications = MutableStateFlow<List<NotificationItem>>(emptyList())
     val notifications: StateFlow<List<NotificationItem>> = _notifications.asStateFlow()
 
@@ -63,9 +66,12 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
      */
     fun loadUserData() {
         // 1. Load from local cache immediately
-        _assessmentData.value = db.getAssessmentData()
-        _predictionResults.value = db.getPredictionResults()
-        _predictionHistory.value = db.getPredictionHistory()
+        val cachedAssessment = db.getAssessmentData()
+        val cachedHistory = db.getPredictionHistory()
+        val cachedPrediction = db.getPredictionResults() ?: cachedHistory.firstOrNull()
+        _assessmentData.value = cachedAssessment
+        _predictionHistory.value = cachedHistory
+        _predictionResults.value = cachedPrediction
         _notifications.value = db.getNotifications()
         _reminders.value = db.getReminders()
         _feedbacks.value = db.getFeedbacks()
@@ -175,10 +181,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
      * Submit Health Assessment, generate AI Predictions, and sync to Cloud Firestore
      */
     fun submitAssessment(data: AssessmentData) {
+        _isGeneratingPrediction.value = true
         viewModelScope.launch(Dispatchers.IO) {
             val results = MockAIEngine.generatePrediction(data)
 
-            // Save to local SQLite/SharedPreferences cache
+            // Save to local cache immediately
             db.saveAssessmentData(data)
             db.savePredictionResults(results)
 
@@ -186,7 +193,26 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             currentHistory.add(0, results)
             db.savePredictionHistory(currentHistory)
 
-            // Persist to Cloud Firestore under authenticated UID
+            // Update UI state immediately so AIHostScreen displays results with zero lag
+            withContext(Dispatchers.Main) {
+                _assessmentData.value = data
+                _predictionResults.value = results
+                _predictionHistory.value = currentHistory
+                _isGeneratingPrediction.value = false
+
+                addNotification(
+                    title = "Assessment Completed",
+                    message = "Your health assessment has been submitted and saved successfully.",
+                    type = "Assessment"
+                )
+                addNotification(
+                    title = "AI Risk Prediction Generated",
+                    message = "Risk levels calculated: Diabetes (${results.diabetes.riskLevel}), Hypertension (${results.hypertension.riskLevel}), Heart Disease (${results.heartDisease.riskLevel}).",
+                    type = "Prediction"
+                )
+            }
+
+            // Persist to Cloud Firestore asynchronously in background
             val currentUser = auth.currentUser
             if (currentUser != null) {
                 try {
@@ -248,31 +274,12 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     )
 
-                    // Write to top-level assessments collection
                     firestore.collection("assessments").document(recordId).set(assessmentMap)
-                    // Write to user profile subcollection
                     firestore.collection("users").document(currentUser.uid)
                         .collection("assessments").document(recordId).set(assessmentMap)
                 } catch (e: Exception) {
                     android.util.Log.w("MediTrustHealth", "Firestore assessment write notice: ${e.message}")
                 }
-            }
-
-            withContext(Dispatchers.Main) {
-                _assessmentData.value = data
-                _predictionResults.value = results
-                _predictionHistory.value = currentHistory
-
-                addNotification(
-                    title = "Assessment Completed",
-                    message = "Your health assessment has been submitted and saved successfully.",
-                    type = "Assessment"
-                )
-                addNotification(
-                    title = "AI Risk Prediction Generated",
-                    message = "Risk levels calculated: Diabetes (${results.diabetes.riskLevel}), Hypertension (${results.hypertension.riskLevel}), Heart Disease (${results.heartDisease.riskLevel}).",
-                    type = "Prediction"
-                )
             }
         }
     }

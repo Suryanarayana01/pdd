@@ -27,6 +27,7 @@ fun HealthHistoryScreen(
     healthViewModel: HealthViewModel
 ) {
     val predictionHistory = healthViewModel.predictionHistory.collectAsState().value
+    val assessmentData = healthViewModel.assessmentData.collectAsState().value
     var selectedReport by remember { mutableStateOf<PredictionResults?>(null) }
     val scrollState = rememberScrollState()
 
@@ -119,7 +120,10 @@ fun HealthHistoryScreen(
 
     // Reuse the exact summary dialog layout from ReportsScreen.kt
     if (selectedReport != null) {
-        ReportDetailsDialog(report = selectedReport!!) {
+        ReportDetailsDialog(
+            report = selectedReport!!,
+            assessmentData = assessmentData
+        ) {
             selectedReport = null
         }
     }

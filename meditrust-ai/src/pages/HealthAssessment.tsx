@@ -264,32 +264,41 @@ export default function HealthAssessment() {
     };
 
     let results: PredictionResults;
+    const isLocalhost = typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-    try {
-      const response = await fetch('http://127.0.0.1:8000/predict', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestData),
-      });
+    if (isLocalhost) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1500);
+      try {
+        const response = await fetch('http://127.0.0.1:8000/predict', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(requestData),
+          signal: controller.signal,
+        });
 
-      if (!response.ok) {
-        throw new Error('API server returned an error');
+        if (!response.ok) {
+          throw new Error('API server returned an error');
+        }
+
+        results = await response.json();
+      } catch {
+        results = generatePrediction(formData);
+      } finally {
+        clearTimeout(timeoutId);
       }
-
-      results = await response.json();
-    } catch {
-      // Robust clinical rule-based calculation fallback
+    } else {
       results = generatePrediction(formData);
     }
 
     try {
       await saveAssessmentAndPrediction(formData, results);
       setSuccessMessage('Health assessment saved successfully! Navigating to AI risk prediction...');
-      setTimeout(() => {
-        navigate('/prediction');
-      }, 700);
+      setIsSubmitting(false);
+      navigate('/prediction');
     } catch (saveError) {
       console.error('Failed to save assessment record:', saveError);
       setIsSubmitting(false);

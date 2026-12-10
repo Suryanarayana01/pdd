@@ -1,10 +1,17 @@
 package com.example.meditrust.ui.screens
 
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -15,15 +22,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
-import android.content.Context
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
 import com.example.meditrust.model.AssessmentData
 import com.example.meditrust.model.PredictionResults
 import com.example.meditrust.model.RiskPrediction
@@ -33,15 +38,24 @@ import com.example.meditrust.viewmodel.HealthViewModel
 import java.io.File
 import java.io.FileOutputStream
 
+data class PdfExportResult(
+    val uri: Uri?,
+    val file: File?,
+    val displayName: String,
+    val locationLabel: String
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(
     navController: NavController,
     healthViewModel: HealthViewModel
 ) {
+    val context = LocalContext.current
     val predictionHistory = healthViewModel.predictionHistory.collectAsState().value
     val assessmentData = healthViewModel.assessmentData.collectAsState().value
     var selectedReport by remember { mutableStateOf<PredictionResults?>(null) }
+    var lastExport by remember { mutableStateOf<PdfExportResult?>(null) }
     val scrollState = rememberScrollState()
 
     Scaffold(
@@ -71,34 +85,138 @@ fun ReportsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             if (predictionHistory.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Assignment,
-                        contentDescription = "No reports",
-                        tint = SlateMedium,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No reports available",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = DarkNavy
-                    )
-                    Text(
-                        text = "Take a health assessment to generate your first report.",
-                        fontSize = 12.sp,
-                        color = SlateMedium,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp, horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Surface(
+                            color = MedicalTealLight,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.size(64.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Assignment,
+                                    contentDescription = "No reports",
+                                    tint = MedicalTealDark,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "No Health Reports Yet",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy
+                        )
+                        Text(
+                            text = "Complete a health assessment to generate your tri-condition AI report and downloadable PDF.",
+                            fontSize = 13.sp,
+                            color = SlateMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 20.dp)
+                        )
+                        Button(
+                            onClick = { navController.navigate(Screen.HealthAssessment.route) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Start Health Assessment", fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
                 }
             } else {
+                // Quick download card for the latest report
+                val latestReport = predictionHistory.first()
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = DarkNavy),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Latest Clinical PDF Report",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Generated ${latestReport.dateGenerated} • Includes vitals, 3 risk scores & XAI factors",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    val exported = exportPdfToDownloads(context, latestReport, assessmentData)
+                                    if (exported != null) {
+                                        lastExport = exported
+                                        Toast.makeText(
+                                            context,
+                                            "Saved to ${exported.locationLabel}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(context, "Could not generate PDF", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Download PDF", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                            }
+                            if (lastExport?.uri != null) {
+                                OutlinedButton(
+                                    onClick = { openPdfUri(context, lastExport!!.uri!!) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Open", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                        if (lastExport != null) {
+                            Text(
+                                text = "Saved: ${lastExport!!.locationLabel}",
+                                color = Color(0xFF5EEAD4),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Assessment History (${predictionHistory.size})",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DarkNavy,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+
                 Column(modifier = Modifier.verticalScroll(scrollState)) {
                     predictionHistory.forEach { report ->
                         ReportListItem(report) {
@@ -106,12 +224,12 @@ fun ReportsScreen(
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                     }
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
     }
 
-    // Modal dialog to review report details & download PDF
     if (selectedReport != null) {
         ReportDetailsDialog(
             report = selectedReport!!,
@@ -162,7 +280,7 @@ fun ReportListItem(
                     color = DarkNavy
                 )
                 Text(
-                    text = report.dateGenerated,
+                    text = "${report.dateGenerated} • DM ${report.diabetes.riskPercentage}% | HTN ${report.hypertension.riskPercentage}% | HD ${report.heartDisease.riskPercentage}%",
                     fontSize = 12.sp,
                     color = SlateMedium,
                     modifier = Modifier.padding(top = 2.dp)
@@ -186,6 +304,7 @@ fun ReportDetailsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    var exportedPdf by remember { mutableStateOf<PdfExportResult?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -223,7 +342,6 @@ fun ReportDetailsDialog(
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
 
-                // Assessment Details Preview
                 if (assessmentData != null) {
                     val heightNum = assessmentData.height.toDoubleOrNull() ?: 170.0
                     val weightNum = assessmentData.weight.toDoubleOrNull() ?: 70.0
@@ -252,12 +370,17 @@ fun ReportDetailsDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Download PDF Button
+                // Download PDF Button -> saves directly to public Downloads/MediTrust_AI_Report.pdf
                 Button(
                     onClick = {
-                        val pdfFile = generatePdfReport(context, report, assessmentData)
-                        if (pdfFile != null) {
-                            Toast.makeText(context, "Report saved: ${pdfFile.name}", Toast.LENGTH_LONG).show()
+                        val exported = exportPdfToDownloads(context, report, assessmentData)
+                        if (exported != null) {
+                            exportedPdf = exported
+                            Toast.makeText(
+                                context,
+                                "Saved to ${exported.locationLabel}",
+                                Toast.LENGTH_LONG
+                            ).show()
                         } else {
                             Toast.makeText(context, "Could not generate PDF", Toast.LENGTH_SHORT).show()
                         }
@@ -268,7 +391,55 @@ fun ReportDetailsDialog(
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download MediTrust_AI_Report.pdf", fontWeight = FontWeight.Bold)
+                    Text("Download MediTrust_AI_Report.pdf", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+
+                if (exportedPdf != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = EmeraldAlertBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = CardDefaults.outlinedCardBorder().copy(
+                            brush = androidx.compose.ui.graphics.SolidColor(EmeraldAlertBorder)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Saved to ${exportedPdf!!.locationLabel}",
+                                color = EmeraldAlert,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (exportedPdf!!.uri != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { openPdfUri(context, exportedPdf!!.uri!!) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldAlert),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Open PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { sharePdfUri(context, exportedPdf!!.uri!!) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = DarkNavy)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Share", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DarkNavy)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -285,157 +456,268 @@ fun ReportDetailsDialog(
     }
 }
 
-fun generatePdfReport(context: Context, report: PredictionResults, assessment: AssessmentData?): File? {
+fun openPdfUri(context: Context, uri: Uri) {
     try {
-        val pdfDocument = android.graphics.pdf.PdfDocument()
-        val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = pdfDocument.startPage(pageInfo)
-        val canvas = page.canvas
-        val paint = android.graphics.Paint()
-
-        val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-        val patientName = currentUser?.displayName ?: "Verified Patient"
-        val patientEmail = currentUser?.email ?: "patient@meditrust.ai"
-
-        // Title & Header
-        paint.color = android.graphics.Color.parseColor("#0F172A")
-        paint.textSize = 18f
-        paint.isFakeBoldText = true
-        canvas.drawText("MediTrust AI - Explainable Predictive Health Report", 40f, 50f, paint)
-
-        paint.textSize = 10.5f
-        paint.isFakeBoldText = false
-        paint.color = android.graphics.Color.parseColor("#0D9488")
-        canvas.drawText("Explainable Artificial Intelligence for Clinical Decision Support", 40f, 68f, paint)
-
-        paint.textSize = 9.5f
-        paint.color = android.graphics.Color.parseColor("#64748B")
-        canvas.drawText("Assessment Date: ${report.dateGenerated}", 40f, 84f, paint)
-
-        // Divider
-        paint.color = android.graphics.Color.parseColor("#0D9488")
-        paint.strokeWidth = 2f
-        canvas.drawLine(40f, 96f, 555f, 96f, paint)
-
-        var yPos = 118f
-
-        // 1. Patient Information
-        paint.color = android.graphics.Color.parseColor("#0F172A")
-        paint.textSize = 12f
-        paint.isFakeBoldText = true
-        canvas.drawText("Patient Identification & Demographics:", 40f, yPos, paint)
-        yPos += 18f
-
-        paint.textSize = 9.5f
-        paint.isFakeBoldText = false
-        paint.color = android.graphics.Color.parseColor("#334155")
-        canvas.drawText("Name: $patientName  |  Email: $patientEmail", 40f, yPos, paint)
-        yPos += 16f
-
-        if (assessment != null) {
-            val h = assessment.height.toDoubleOrNull() ?: 170.0
-            val w = assessment.weight.toDoubleOrNull() ?: 70.0
-            val bmi = if (h > 0) String.format(java.util.Locale.US, "%.1f", w / Math.pow(h / 100.0, 2.0)) else "22.0"
-
-            canvas.drawText("Age: ${assessment.age} Years  |  Gender: ${assessment.gender}  |  Height: ${assessment.height} cm  |  Weight: ${assessment.weight} kg  |  BMI: $bmi kg/m²", 40f, yPos, paint)
-            yPos += 20f
-
-            // 2. Clinical Measurements
-            paint.color = android.graphics.Color.parseColor("#0F172A")
-            paint.textSize = 12f
-            paint.isFakeBoldText = true
-            canvas.drawText("Clinical Measurements & Lifestyle Factors:", 40f, yPos, paint)
-            yPos += 18f
-
-            paint.textSize = 9.5f
-            paint.isFakeBoldText = false
-            paint.color = android.graphics.Color.parseColor("#334155")
-            canvas.drawText("Blood Pressure: ${assessment.bloodPressure} mmHg  |  Blood Sugar: ${assessment.bloodSugar} mg/dL  |  Heart Rate: ${assessment.heartRate} bpm", 40f, yPos, paint)
-            yPos += 16f
-            canvas.drawText("Smoking Status: ${assessment.smokingStatus}  |  Exercise Frequency: ${assessment.exerciseFrequency}", 40f, yPos, paint)
-            yPos += 16f
-            if (assessment.symptoms.isNotEmpty()) {
-                canvas.drawText("Reported Somatic Symptoms: ${assessment.symptoms.joinToString(", ")}", 40f, yPos, paint)
-                yPos += 16f
-            }
-            yPos += 6f
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-
-        // 3. AI Risk Predictions
-        paint.color = android.graphics.Color.parseColor("#0F172A")
-        paint.textSize = 12f
-        paint.isFakeBoldText = true
-        canvas.drawText("AI Predicted Health Risk Analysis & Model Confidence:", 40f, yPos, paint)
-        yPos += 18f
-
-        fun drawCondition(title: String, risk: RiskPrediction) {
-            paint.textSize = 10.5f
-            paint.isFakeBoldText = true
-            paint.color = android.graphics.Color.parseColor("#0F172A")
-            canvas.drawText("$title: ${risk.riskPercentage}% (${risk.riskLevel} Risk Category) — Confidence: ${risk.confidenceScore}%", 40f, yPos, paint)
-            yPos += 14f
-
-            paint.textSize = 9f
-            paint.isFakeBoldText = false
-            paint.color = android.graphics.Color.parseColor("#475569")
-            canvas.drawText("Insight: ${risk.primaryInsight}", 40f, yPos, paint)
-            yPos += 14f
-
-            if (risk.contributingFactors.isNotEmpty()) {
-                val factorText = risk.contributingFactors.joinToString("  |  ") { f ->
-                    "${f.name} (${if (f.weight > 0) "+" else ""}${f.weight} pts)"
-                }
-                canvas.drawText("Explainable Factors: $factorText", 40f, yPos, paint)
-                yPos += 14f
-            }
-
-            if (!risk.recommendation.isNullOrBlank()) {
-                paint.color = android.graphics.Color.parseColor("#0D9488")
-                canvas.drawText("Recommendation: ${risk.recommendation}", 40f, yPos, paint)
-                yPos += 16f
-            } else {
-                yPos += 4f
-            }
-        }
-
-        drawCondition("1. Diabetes Risk", report.diabetes)
-        drawCondition("2. Hypertension Risk", report.hypertension)
-        drawCondition("3. Heart Disease Risk", report.heartDisease)
-
-        // Academic Disclaimer
-        yPos += 10f
-        paint.color = android.graphics.Color.parseColor("#CBD5E1")
-        paint.strokeWidth = 1f
-        canvas.drawLine(40f, yPos, 555f, yPos, paint)
-        yPos += 18f
-
-        paint.color = android.graphics.Color.parseColor("#64748B")
-        paint.textSize = 8.5f
-        paint.isFakeBoldText = false
-        canvas.drawText("Academic Educational Disclaimer: MediTrust AI provides educational estimations based on prototype ML weights.", 40f, yPos, paint)
-        yPos += 12f
-        canvas.drawText("This report does not constitute a formal medical diagnosis or prescription. Always consult a certified healthcare professional.", 40f, yPos, paint)
-
-        pdfDocument.finishPage(page)
-
-        val outputDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
-        val file = File(outputDir, "MediTrust_AI_Report.pdf")
-        val outputStream = FileOutputStream(file)
-        pdfDocument.writeTo(outputStream)
-        outputStream.close()
-        pdfDocument.close()
-        return file
+        context.startActivity(Intent.createChooser(intent, "Open MediTrust AI Report"))
     } catch (e: Exception) {
-        android.util.Log.e("MediTrustPDF", "PDF_FAILED", e)
-        return null
+        Toast.makeText(context, "No PDF viewer app found. File is saved in Downloads.", Toast.LENGTH_LONG).show()
     }
 }
 
+fun sharePdfUri(context: Context, uri: Uri) {
+    try {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "MediTrust AI Health Report")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share MediTrust AI Report"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Unable to share PDF: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun wrapPdfText(text: String, paint: android.graphics.Paint, maxWidth: Float): List<String> {
+    if (text.isBlank()) return emptyList()
+    val words = text.split(" ")
+    val lines = mutableListOf<String>()
+    var currentLine = StringBuilder()
+    for (word in words) {
+        val candidate = if (currentLine.isEmpty()) word else "$currentLine $word"
+        if (paint.measureText(candidate) <= maxWidth) {
+            currentLine = StringBuilder(candidate)
+        } else {
+            if (currentLine.isNotEmpty()) lines.add(currentLine.toString())
+            currentLine = StringBuilder(word)
+        }
+    }
+    if (currentLine.isNotEmpty()) lines.add(currentLine.toString())
+    return lines
+}
+
+private fun buildPdfDocument(report: PredictionResults, assessment: AssessmentData?): android.graphics.pdf.PdfDocument {
+    val pdfDocument = android.graphics.pdf.PdfDocument()
+    var pageNumber = 1
+    var page = pdfDocument.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+    var canvas = page.canvas
+    val paint = android.graphics.Paint().apply { isAntiAlias = true }
+    var yPos = 50f
+    val leftMargin = 40f
+    val maxWidth = 515f
+
+    fun ensureSpace(neededHeight: Float) {
+        if (yPos + neededHeight > 790f) {
+            pdfDocument.finishPage(page)
+            pageNumber++
+            page = pdfDocument.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+            canvas = page.canvas
+            yPos = 50f
+        }
+    }
+
+    fun drawWrapped(text: String, textSize: Float, colorHex: String, bold: Boolean = false, lineHeight: Float = 14f) {
+        paint.textSize = textSize
+        paint.isFakeBoldText = bold
+        paint.color = android.graphics.Color.parseColor(colorHex)
+        val lines = wrapPdfText(text, paint, maxWidth)
+        for (line in lines) {
+            ensureSpace(lineHeight)
+            canvas.drawText(line, leftMargin, yPos, paint)
+            yPos += lineHeight
+        }
+    }
+
+    val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+    val patientName = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Verified Patient"
+    val patientEmail = currentUser?.email?.takeIf { it.isNotBlank() } ?: "patient@meditrust.ai"
+
+    // Title & Header
+    drawWrapped("MediTrust AI - Explainable Predictive Health Report", 18f, "#0F172A", bold = true, lineHeight = 20f)
+    drawWrapped("Explainable Artificial Intelligence for Clinical Decision Support", 10.5f, "#0D9488", bold = false, lineHeight = 16f)
+    drawWrapped("Assessment Date: ${report.dateGenerated}", 9.5f, "#64748B", bold = false, lineHeight = 14f)
+
+    paint.color = android.graphics.Color.parseColor("#0D9488")
+    paint.strokeWidth = 2f
+    canvas.drawLine(leftMargin, yPos, 555f, yPos, paint)
+    yPos += 20f
+
+    // 1. Patient Information
+    drawWrapped("Patient Identification & Demographics:", 12f, "#0F172A", bold = true, lineHeight = 18f)
+    drawWrapped("Name: $patientName  |  Email: $patientEmail", 9.5f, "#334155", bold = false, lineHeight = 15f)
+
+    if (assessment != null) {
+        val h = assessment.height.toDoubleOrNull() ?: 170.0
+        val w = assessment.weight.toDoubleOrNull() ?: 70.0
+        val bmi = if (h > 0) String.format(java.util.Locale.US, "%.1f", w / Math.pow(h / 100.0, 2.0)) else "22.0"
+
+        drawWrapped(
+            "Age: ${assessment.age} Years  |  Gender: ${assessment.gender}  |  Height: ${assessment.height} cm  |  Weight: ${assessment.weight} kg  |  BMI: $bmi kg/m²",
+            9.5f,
+            "#334155",
+            lineHeight = 18f
+        )
+
+        drawWrapped("Clinical Measurements & Lifestyle Factors:", 12f, "#0F172A", bold = true, lineHeight = 18f)
+        drawWrapped(
+            "Blood Pressure: ${assessment.bloodPressure} mmHg  |  Blood Sugar: ${assessment.bloodSugar} mg/dL  |  Heart Rate: ${assessment.heartRate} bpm",
+            9.5f,
+            "#334155",
+            lineHeight = 15f
+        )
+        drawWrapped(
+            "Smoking Status: ${assessment.smokingStatus}  |  Exercise Frequency: ${assessment.exerciseFrequency}",
+            9.5f,
+            "#334155",
+            lineHeight = 15f
+        )
+        if (assessment.symptoms.isNotEmpty()) {
+            drawWrapped(
+                "Reported Somatic Symptoms: ${assessment.symptoms.joinToString(", ")}",
+                9.5f,
+                "#334155",
+                lineHeight = 16f
+            )
+        }
+        yPos += 6f
+    }
+
+    // 3. AI Risk Predictions
+    drawWrapped("AI Predicted Health Risk Analysis & Model Confidence:", 12f, "#0F172A", bold = true, lineHeight = 18f)
+
+    fun drawCondition(title: String, risk: RiskPrediction) {
+        ensureSpace(48f)
+        drawWrapped(
+            "$title: ${risk.riskPercentage}% (${risk.riskLevel} Risk) — Model Confidence: ${risk.confidenceScore}%",
+            10.5f,
+            "#0F172A",
+            bold = true,
+            lineHeight = 15f
+        )
+        drawWrapped("Insight: ${risk.primaryInsight}", 9f, "#475569", lineHeight = 13.5f)
+        if (risk.contributingFactors.isNotEmpty()) {
+            val factorText = risk.contributingFactors.joinToString("  |  ") { f ->
+                "${f.name} (${if (f.weight > 0) "+" else ""}${f.weight} pts)"
+            }
+            drawWrapped("Explainable Factors: $factorText", 9f, "#475569", lineHeight = 13.5f)
+        }
+        if (risk.recommendation.isNotBlank()) {
+            drawWrapped("Recommendation: ${risk.recommendation}", 9f, "#0D9488", lineHeight = 14f)
+        }
+        yPos += 6f
+    }
+
+    drawCondition("1. Diabetes Risk", report.diabetes)
+    drawCondition("2. Hypertension Risk", report.hypertension)
+    drawCondition("3. Heart Disease Risk", report.heartDisease)
+
+    // Academic Disclaimer
+    ensureSpace(45f)
+    yPos += 6f
+    paint.color = android.graphics.Color.parseColor("#CBD5E1")
+    paint.strokeWidth = 1f
+    canvas.drawLine(leftMargin, yPos, 555f, yPos, paint)
+    yPos += 16f
+
+    drawWrapped(
+        "Academic Educational Disclaimer: MediTrust AI provides educational estimations based on prototype ML weights. This report does not constitute a formal medical diagnosis or prescription. Always consult a certified healthcare professional.",
+        8.5f,
+        "#64748B",
+        lineHeight = 12f
+    )
+
+    pdfDocument.finishPage(page)
+    return pdfDocument
+}
+
+fun exportPdfToDownloads(context: Context, report: PredictionResults, assessment: AssessmentData?): PdfExportResult? {
+    val fileName = "MediTrust_AI_Report.pdf"
+    val pdfDocument = try {
+        buildPdfDocument(report, assessment)
+    } catch (e: Exception) {
+        android.util.Log.e("MediTrustPDF", "PDF_BUILD_FAILED", e)
+        return null
+    }
+
+    return try {
+        var savedUri: Uri? = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            // Delete any prior MediTrust_AI_Report.pdf created by this app so the exact filename is reused cleanly
+            try {
+                resolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Downloads._ID),
+                    "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                    arrayOf(fileName),
+                    null
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                    while (cursor.moveToNext()) {
+                        val existingUri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(idCol))
+                        resolver.delete(existingUri, null, null)
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore query/delete errors from older installs with different signatures
+            }
+
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val uri = resolver.insert(collection, values)
+            if (uri != null) {
+                resolver.openOutputStream(uri)?.use { out ->
+                    pdfDocument.writeTo(out)
+                }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                savedUri = uri
+            }
+        }
+
+        // Also write app-private Documents copy for internal backup
+        val privateDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
+        val privateFile = File(privateDir, fileName)
+        FileOutputStream(privateFile).use { out ->
+            pdfDocument.writeTo(out)
+        }
+        pdfDocument.close()
+
+        val label = if (savedUri != null) "Downloads/$fileName" else privateFile.absolutePath
+        PdfExportResult(
+            uri = savedUri,
+            file = privateFile,
+            displayName = fileName,
+            locationLabel = label
+        )
+    } catch (e: Exception) {
+        try { pdfDocument.close() } catch (_: Exception) {}
+        android.util.Log.e("MediTrustPDF", "PDF_EXPORT_FAILED", e)
+        null
+    }
+}
+
+fun generatePdfReport(context: Context, report: PredictionResults, assessment: AssessmentData?): File? {
+    return exportPdfToDownloads(context, report, assessment)?.file
+}
+
 @Composable
-fun RiskDetailSection(name: String, risk: com.example.meditrust.model.RiskPrediction) {
+fun RiskDetailSection(name: String, risk: RiskPrediction) {
     val color = when (risk.riskLevel) {
         "High" -> RoseAlert
-        "Moderate" -> AmberAlert
+        "Medium", "Moderate" -> AmberAlert
         else -> EmeraldAlert
     }
 

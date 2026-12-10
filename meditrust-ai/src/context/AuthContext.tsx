@@ -381,7 +381,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         const now = new Date().toISOString();
-        await setDoc(doc(db, 'users', firebaseUser.uid), {
+        const writePromise = setDoc(doc(db, 'users', firebaseUser.uid), {
           uid: firebaseUser.uid,
           name: displayName,
           displayName,
@@ -390,6 +390,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           createdAt: now,
           updatedAt: now
         }, { merge: true });
+        await Promise.race([
+          writePromise,
+          new Promise((resolve) => setTimeout(resolve, 1500))
+        ]);
       } catch (e) {
         console.warn('[MediTrust AI] Google sign-in firestore write note:', e);
       }
@@ -412,8 +416,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const resetPassword = async (email: string) => {
+    const basePath = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
     const actionCodeSettings = {
-      url: window.location.origin + '/reset-password',
+      url: window.location.origin + basePath + 'reset-password',
       handleCodeInApp: true,
     };
     await sendPasswordResetEmail(auth, email, actionCodeSettings);

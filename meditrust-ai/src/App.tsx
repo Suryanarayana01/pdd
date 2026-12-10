@@ -17,10 +17,14 @@ import Profile from './pages/Profile';
 import Settings from './pages/Settings';
 
 function App() {
+  const routerBasename = import.meta.env.BASE_URL === '/'
+    ? '/'
+    : import.meta.env.BASE_URL.replace(/\/+$/, '');
+
   return (
     <AuthProvider>
       <HealthProvider>
-        <Router>
+        <Router basename={routerBasename}>
           <Routes>
             <Route element={<MainLayout />}>
               {/* Public Routes */}

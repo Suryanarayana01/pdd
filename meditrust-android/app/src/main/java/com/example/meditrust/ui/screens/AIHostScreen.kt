@@ -1,5 +1,6 @@
 package com.example.meditrust.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,18 +8,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.example.meditrust.model.AssessmentData
 import com.example.meditrust.model.PredictionResults
 import com.example.meditrust.model.RiskPrediction
 import com.example.meditrust.navigation.Screen
@@ -31,8 +36,15 @@ fun AIHostScreen(
     navController: NavController,
     healthViewModel: HealthViewModel
 ) {
+    val context = LocalContext.current
     val predictionResults = healthViewModel.predictionResults.collectAsState().value
+    val predictionHistory = healthViewModel.predictionHistory.collectAsState().value
+    val assessmentData = healthViewModel.assessmentData.collectAsState().value
+    val isGenerating = healthViewModel.isGeneratingPrediction.collectAsState().value
+
+    val effectiveResults = predictionResults ?: predictionHistory.firstOrNull()
     var selectedTab by remember { mutableStateOf(0) }
+    var lastExport by remember { mutableStateOf<PdfExportResult?>(null) }
     val scrollState = rememberScrollState()
 
     Scaffold(
@@ -46,11 +58,13 @@ fun AIHostScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { navController.navigate(Screen.Dashboard.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = false }
-                    } }) {
+                    IconButton(onClick = {
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(Screen.Dashboard.route) { inclusive = false }
+                        }
+                    }) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = DarkNavy
                         )
@@ -59,51 +73,177 @@ fun AIHostScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
         },
+        bottomBar = {
+            BottomNavigation(navController = navController, activeRoute = Screen.AIHost.route)
+        },
         containerColor = BackgroundLight
     ) { innerPadding ->
-        if (predictionResults == null) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("No prediction results available. Please take an assessment first.")
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                // Tab Selection
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = Color.White,
-                    contentColor = MedicalTeal,
-                    indicator = { tabPositions ->
-                        TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                            color = MedicalTeal
-                        )
-                    }
+        when {
+            isGenerating && effectiveResults == null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("AI Predictions", fontWeight = FontWeight.Bold) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Explainable AI", fontWeight = FontWeight.Bold) }
-                    )
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            CircularProgressIndicator(color = MedicalTeal)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Generating AI Risk Predictions...",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkNavy
+                            )
+                            Text(
+                                text = "Analyzing your vitals, lifestyle inputs, and symptoms across Diabetes, Hypertension, and Heart Disease.",
+                                fontSize = 13.sp,
+                                color = SlateMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                    }
                 }
+            }
 
+            effectiveResults == null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Surface(
+                                color = MedicalTealLight,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.size(64.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Psychology,
+                                        contentDescription = "AI Predictions",
+                                        tint = MedicalTealDark,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "No AI Prediction Results Yet",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = DarkNavy,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Complete a quick health assessment with your vitals and symptoms to view Diabetes, Hypertension, and Heart Disease risk predictions and Explainable AI insights.",
+                                fontSize = 13.sp,
+                                color = SlateMedium,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 19.sp
+                            )
+                            Spacer(modifier = Modifier.height(22.dp))
+                            Button(
+                                onClick = { navController.navigate(Screen.HealthAssessment.route) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Take Health Assessment",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp)
-                        .verticalScroll(scrollState)
+                        .padding(innerPadding)
                 ) {
-                    if (selectedTab == 0) {
-                        PredictionsTabContent(predictionResults)
-                    } else {
-                        ExplainableTabContent(predictionResults)
+                    TabRow(
+                        selectedTabIndex = selectedTab,
+                        containerColor = Color.White,
+                        contentColor = MedicalTeal,
+                        indicator = { tabPositions ->
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                                color = MedicalTeal
+                            )
+                        }
+                    ) {
+                        Tab(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            text = { Text("AI Predictions", fontWeight = FontWeight.Bold) }
+                        )
+                        Tab(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            text = { Text("Explainable AI", fontWeight = FontWeight.Bold) }
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                            .verticalScroll(scrollState)
+                    ) {
+                        if (selectedTab == 0) {
+                            PredictionsTabContent(
+                                results = effectiveResults,
+                                assessmentData = assessmentData,
+                                exportedPdf = lastExport,
+                                onDownloadPdf = {
+                                    val exported = exportPdfToDownloads(context, effectiveResults, assessmentData)
+                                    if (exported != null) {
+                                        lastExport = exported
+                                        Toast.makeText(context, "Saved to ${exported.locationLabel}", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(context, "Could not generate PDF", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onOpenPdf = { uri -> openPdfUri(context, uri) },
+                                onExplainClick = { selectedTab = 1 }
+                            )
+                        } else {
+                            ExplainableTabContent(effectiveResults)
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
                     }
                 }
             }
@@ -112,25 +252,159 @@ fun AIHostScreen(
 }
 
 @Composable
-fun PredictionsTabContent(results: PredictionResults) {
+fun PredictionsTabContent(
+    results: PredictionResults,
+    assessmentData: AssessmentData? = null,
+    exportedPdf: PdfExportResult? = null,
+    onDownloadPdf: () -> Unit = {},
+    onOpenPdf: (android.net.Uri) -> Unit = {},
+    onExplainClick: () -> Unit = {}
+) {
+    val avgRisk = (results.diabetes.riskPercentage +
+        results.hypertension.riskPercentage +
+        results.heartDisease.riskPercentage) / 3
+    val wellnessScore = (100 - avgRisk).coerceIn(0, 100)
+
     Column {
+        // Overview Hero Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = DarkNavy),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Predictive Risk Summary",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Generated on ${results.dateGenerated}",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Surface(
+                        color = MedicalTeal.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "$wellnessScore%",
+                                color = Color(0xFF5EEAD4),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Wellness",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+
+                if (assessmentData != null) {
+                    val h = assessmentData.height.toDoubleOrNull() ?: 170.0
+                    val w = assessmentData.weight.toDoubleOrNull() ?: 70.0
+                    val bmi = if (h > 0) String.format(java.util.Locale.US, "%.1f", w / Math.pow(h / 100.0, 2.0)) else "22.0"
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        color = Color.White.copy(alpha = 0.09f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "BP ${assessmentData.bloodPressure} mmHg  •  Sugar ${assessmentData.bloodSugar} mg/dL  •  HR ${assessmentData.heartRate} bpm  •  BMI $bmi",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onDownloadPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = MedicalTeal),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Download PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = onExplainClick,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Insights, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Explainable AI", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (exportedPdf != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Saved: ${exportedPdf.locationLabel}",
+                            color = Color(0xFF5EEAD4),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (exportedPdf.uri != null) {
+                            TextButton(onClick = { onOpenPdf(exportedPdf.uri) }) {
+                                Text("Open PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         Text(
-            text = "Risk Analysis",
-            fontSize = 18.sp,
+            text = "Tri-Condition Risk Analysis",
+            fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             color = DarkNavy
         )
         Text(
-            text = "Dynamic healthcare predictions calculated from your vital readings.",
+            text = "Calculated dynamically from your vital readings and lifestyle inputs.",
             fontSize = 12.sp,
             color = SlateMedium,
-            modifier = Modifier.padding(bottom = 16.dp)
+            modifier = Modifier.padding(bottom = 14.dp)
         )
 
         RiskSectionCard("Diabetes Risk", results.diabetes)
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         RiskSectionCard("Hypertension Risk", results.hypertension)
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         RiskSectionCard("Heart Disease Risk", results.heartDisease)
     }
 }
@@ -139,17 +413,17 @@ fun PredictionsTabContent(results: PredictionResults) {
 fun RiskSectionCard(title: String, prediction: RiskPrediction) {
     val levelColor = when (prediction.riskLevel) {
         "High" -> RoseAlert
-        "Medium" -> AmberAlert
+        "Medium", "Moderate" -> AmberAlert
         else -> EmeraldAlert
     }
     val levelBg = when (prediction.riskLevel) {
         "High" -> RoseAlertBg
-        "Medium" -> AmberAlertBg
+        "Medium", "Moderate" -> AmberAlertBg
         else -> EmeraldAlertBg
     }
     val levelBorder = when (prediction.riskLevel) {
         "High" -> RoseAlertBorder
-        "Medium" -> AmberAlertBorder
+        "Medium", "Moderate" -> AmberAlertBorder
         else -> EmeraldAlertBorder
     }
 
@@ -175,7 +449,6 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Percentage Bar
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -187,39 +460,45 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                     modifier = Modifier
                         .weight(1f)
                         .height(10.dp)
-                        .background(SlateLight, shape = RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(5.dp))
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = "${prediction.riskPercentage}%",
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = DarkNavy
+                    color = levelColor
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // AI Confidence & Primary Insight
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "AI Confidence Score",
+                    text = "Model Confidence",
                     fontSize = 12.sp,
                     color = SlateMedium,
                     fontWeight = FontWeight.Medium
                 )
-                Text(
-                    text = "${prediction.confidenceScore}%",
-                    fontSize = 12.sp,
-                    color = DarkNavy,
-                    fontWeight = FontWeight.Bold
-                )
+                Surface(
+                    color = MedicalTealLight,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "${prediction.confidenceScore}%",
+                        fontSize = 11.sp,
+                        color = MedicalTealDark,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Surface(
                 color = BackgroundLight,
@@ -240,8 +519,37 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                     Text(
                         text = prediction.primaryInsight,
                         fontSize = 12.sp,
-                        color = DarkNavy.copy(alpha = 0.8f)
+                        color = DarkNavy.copy(alpha = 0.85f),
+                        lineHeight = 17.sp
                     )
+                }
+            }
+
+            if (prediction.recommendation.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    color = Color(0xFFF0FDFA),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.TipsAndUpdates,
+                            contentDescription = "Recommendation",
+                            tint = MedicalTealDark,
+                            modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = prediction.recommendation,
+                            fontSize = 12.sp,
+                            color = MedicalTealDark,
+                            lineHeight = 17.sp
+                        )
+                    }
                 }
             }
         }
@@ -260,15 +568,17 @@ fun ExplainableTabContent(results: PredictionResults) {
             color = DarkNavy
         )
         Text(
-            text = "Understand the specific parameters shaping the artificial intelligence assessment.",
+            text = "Inspect the exact clinical and lifestyle factors driving each AI risk score.",
             fontSize = 12.sp,
             color = SlateMedium,
             modifier = Modifier.padding(bottom = 12.dp)
         )
 
-        // Sub Navigation for specific conditions
         Row(
-            modifier = Modifier.fillMaxWidth().background(Color(0xFFE2E8F0), shape = RoundedCornerShape(10.dp)).padding(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFFE2E8F0), shape = RoundedCornerShape(10.dp))
+                .padding(4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             listOf("Diabetes", "Hypertension", "Heart Disease").forEachIndexed { idx, label ->
@@ -291,25 +601,95 @@ fun ExplainableTabContent(results: PredictionResults) {
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
+        val conditionTitle = when (subTab) {
+            0 -> "Diabetes"
+            1 -> "Hypertension"
+            else -> "Heart Disease"
+        }
         val selectedPrediction = when (subTab) {
             0 -> results.diabetes
             1 -> results.hypertension
             else -> results.heartDisease
         }
 
+        // Condition Banner inside Explainable AI
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$conditionTitle Risk Score",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkNavy
+                    )
+                    Text(
+                        text = "${selectedPrediction.riskLevel} Risk • Confidence ${selectedPrediction.confidenceScore}%",
+                        fontSize = 12.sp,
+                        color = SlateMedium,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Text(
+                    text = "${selectedPrediction.riskPercentage}%",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = when (selectedPrediction.riskLevel) {
+                        "High" -> RoseAlert
+                        "Medium", "Moderate" -> AmberAlert
+                        else -> EmeraldAlert
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
         Text(
-            text = "Feature Importance & Explanations",
+            text = "Contributing Factors (Risk-Enhancing vs Protective)",
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             color = DarkNavy,
-            modifier = Modifier.padding(bottom = 12.dp)
+            modifier = Modifier.padding(bottom = 10.dp)
         )
 
         selectedPrediction.contributingFactors.forEach { factor ->
             FeatureImportanceRow(factor.name, factor.weight, factor.color, factor.description)
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (selectedPrediction.recommendation.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDFA)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Actionable Patient Recommendation",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MedicalTealDark
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = selectedPrediction.recommendation,
+                        fontSize = 12.sp,
+                        color = DarkNavy,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
         }
     }
 }
@@ -321,10 +701,16 @@ fun FeatureImportanceRow(
     colorHex: String,
     description: String
 ) {
+    val isRiskEnhancing = weight > 0
+    val badgeColor = when {
+        weight > 0 -> RoseAlert
+        weight < 0 -> EmeraldAlert
+        else -> SlateMedium
+    }
     val barColor = try {
         Color(android.graphics.Color.parseColor(colorHex))
-    } catch (e: Exception) {
-        MedicalTeal
+    } catch (_: Exception) {
+        badgeColor
     }
 
     Card(
@@ -344,18 +730,27 @@ fun FeatureImportanceRow(
                     fontSize = 13.sp,
                     color = DarkNavy
                 )
-                Text(
-                    text = if (weight >= 0) "+$weight weight" else "$weight modifier",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (weight >= 0) RoseAlert else EmeraldAlert
-                )
+                Surface(
+                    color = badgeColor.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = when {
+                            isRiskEnhancing -> "+$weight risk factor"
+                            weight < 0 -> "$weight protective"
+                            else -> "0 neutral"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Percentage representation bar
-            val weightRatio = Math.abs(weight) / 30f // normalize weight up to 30
+            val weightRatio = (Math.abs(weight) / 30f).coerceIn(0.08f, 1f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,7 +760,7 @@ fun FeatureImportanceRow(
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(fraction = weightRatio.coerceIn(0f, 1f))
+                        .fillMaxWidth(fraction = weightRatio)
                         .background(barColor, shape = RoundedCornerShape(3.dp))
                 )
             }
@@ -375,7 +770,8 @@ fun FeatureImportanceRow(
             Text(
                 text = description,
                 fontSize = 11.sp,
-                color = SlateMedium
+                color = SlateMedium,
+                lineHeight = 16.sp
             )
         }
     }

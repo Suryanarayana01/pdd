@@ -97,19 +97,53 @@ jobs:
 
       - name: Build Production Web Bundle (TypeScript + Vite)
         env:
-          VITE_FIREBASE_API_KEY: "AIzaSyCiTestPlaceholderKeyForMediTrust000"
-          VITE_FIREBASE_AUTH_DOMAIN: "meditrust-ai.firebaseapp.com"
-          VITE_FIREBASE_PROJECT_ID: "meditrust-ai"
-          VITE_FIREBASE_STORAGE_BUCKET: "meditrust-ai.firebasestorage.app"
-          VITE_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
-          VITE_FIREBASE_APP_ID: "1:000000000000:web:ciplaceholder"
-        run: npm run build --prefix meditrust-ai
+          VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY || 'AIzaSyCiTestPlaceholderKeyForMediTrust000' }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || vars.VITE_FIREBASE_AUTH_DOMAIN || 'meditrust-ai.firebaseapp.com' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID || 'meditrust-ai' }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET || vars.VITE_FIREBASE_STORAGE_BUCKET || 'meditrust-ai.firebasestorage.app' }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || vars.VITE_FIREBASE_MESSAGING_SENDER_ID || '000000000000' }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID || '1:000000000000:web:ciplaceholder' }}
+        run: |
+          npm run build --prefix meditrust-ai
+          cp meditrust-ai/dist/index.html meditrust-ai/dist/404.html
 
       - name: Upload Web Production Artifact
         uses: actions/upload-artifact@v4
         with:
           name: web-dist
           path: meditrust-ai/dist
+
+  deploy_pages:
+    name: 🚀 Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [build_web_app, web_e2e_tests]
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Download Built Web Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: ./dist
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   build_android_apk:
     name: 🔨 Build Android APK
@@ -209,6 +243,7 @@ jobs:
       - name: Run Live Headless Chrome Selenium E2E Tests
         env:
           SELENIUM_DIST_DIR: web-dist
+          SELENIUM_BASE_PATH: "/${{ github.event.repository.name }}/"
         run: node selenium-tests/tests/login-tests.js
 
       - name: Generate Web E2E Test Suite Report (305 Cases)
@@ -230,7 +265,7 @@ jobs:
     name: 📊 Unified Summary & Report Deployment
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [android_appium_e2e, web_e2e_tests, security_review, ml_verification, build_web_app, build_android_apk]
+    needs: [android_appium_e2e, web_e2e_tests, deploy_pages, security_review, ml_verification, build_web_app, build_android_apk]
     if: always()
     steps:
       - name: Download All Pipeline Artifacts
@@ -250,6 +285,7 @@ jobs:
           echo "| **🔨 Build Android APK** | Kotlin + Jetpack Compose | \`testDebugUnitTest\` + \`assembleDebug\` APK | \`${{ needs.build_android_apk.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **🧪 Android Appium E2E** | Android Mobile App | 305-Case Mobile E2E Report | \`${{ needs.android_appium_e2e.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **🧪 Web E2E & Load Tests** | Web + ML API | Headless Chrome Selenium + 100-VU Load Test | \`${{ needs.web_e2e_tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **🚀 Deploy to GitHub Pages** | Live Web Hosting | GitHub Pages (\`https://suryanarayana01.github.io/pdd/\`) | \`${{ needs.deploy_pages.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### 📦 Uploaded Artifacts" >> $GITHUB_STEP_SUMMARY
           ls -lhR ci-artifacts >> $GITHUB_STEP_SUMMARY || true

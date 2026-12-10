@@ -16,10 +16,14 @@ const MIME_TYPES = {
     '.woff2': 'font/woff2',
 };
 
-function startStaticServer(distDir, port = 5173) {
+function startStaticServer(distDir, port = 5173, basePath = '/') {
     const resolvedDist = path.resolve(distDir);
+    const normalizedBase = basePath === '/' ? '' : '/' + basePath.replace(/^\/+|\/+$/g, '');
     const server = http.createServer((req, res) => {
-        const cleanUrl = (req.url || '/').split('?')[0];
+        let cleanUrl = (req.url || '/').split('?')[0];
+        if (normalizedBase && cleanUrl.startsWith(normalizedBase)) {
+            cleanUrl = cleanUrl.slice(normalizedBase.length) || '/';
+        }
         let filePath = path.join(resolvedDist, cleanUrl === '/' ? 'index.html' : cleanUrl);
         if (!filePath.startsWith(resolvedDist) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
             filePath = path.join(resolvedDist, 'index.html');
@@ -39,10 +43,11 @@ async function runTests() {
     console.log("MediTrust E2E Selenium Login Tests Started");
     console.log("=========================================");
 
+    const basePath = process.env.SELENIUM_BASE_PATH || '/';
     let server = null;
     if (process.env.SELENIUM_DIST_DIR) {
-        server = await startStaticServer(process.env.SELENIUM_DIST_DIR, 5173);
-        console.log(`Static SPA server listening at http://127.0.0.1:5173 serving ${process.env.SELENIUM_DIST_DIR}`);
+        server = await startStaticServer(process.env.SELENIUM_DIST_DIR, 5173, basePath);
+        console.log(`Static SPA server listening at http://127.0.0.1:5173${basePath} serving ${process.env.SELENIUM_DIST_DIR}`);
     }
 
     // Configure Chrome options for Headless mode to prevent interrupting window focus
@@ -60,7 +65,8 @@ async function runTests() {
         .build();
 
     try {
-        const baseUrl = process.env.SELENIUM_BASE_URL || 'http://127.0.0.1:5173';
+        const normalizedBase = basePath === '/' ? '' : '/' + basePath.replace(/^\/+|\/+$/g, '');
+        const baseUrl = process.env.SELENIUM_BASE_URL || `http://127.0.0.1:5173${normalizedBase}/`;
         console.log(`Navigating to: ${baseUrl}`);
         await driver.get(baseUrl);
 
@@ -121,8 +127,26 @@ async function runTests() {
         await driver.wait(until.urlContains("/dashboard"), 10000);
         console.log(`SUCCESS: Patient login redirect passed! Current URL is: ${await driver.getCurrentUrl()}`);
 
+        // Test 5: Health Assessment -> Save -> AI Prediction Transition (Verify no "Saving..." hang)
+        console.log("\n[Test 5] Testing Health Assessment submission & redirect to /prediction...");
+        await driver.get(`${baseUrl.replace(/\/+$/, '')}/assessment`);
+        await driver.wait(until.elementLocated(By.css("input[name='age']")), 8000);
+        await driver.findElement(By.css("input[name='age']")).sendKeys("35");
+        await driver.findElement(By.css("select[name='gender']")).sendKeys("Male");
+        await driver.findElement(By.css("input[name='height']")).sendKeys("172");
+        await driver.findElement(By.css("input[name='weight']")).sendKeys("70");
+        await driver.findElement(By.css("input[name='bloodPressure']")).sendKeys("120/80");
+        await driver.findElement(By.css("input[name='bloodSugar']")).sendKeys("95");
+        await driver.findElement(By.css("input[name='heartRate']")).sendKeys("72");
+        const assessSubmit = await driver.findElement(By.css("button[type='submit']"));
+        await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", assessSubmit);
+        await driver.executeScript("arguments[0].click();", assessSubmit);
+
+        await driver.wait(until.urlContains("/prediction"), 10000);
+        console.log(`SUCCESS: Assessment saved and redirected to /prediction! Current URL is: ${await driver.getCurrentUrl()}`);
+
         console.log("\n=========================================");
-        console.log("All E2E Selenium Login Tests Completed Successfully.");
+        console.log("All E2E Selenium Tests Completed Successfully.");
         console.log("=========================================");
 
     } catch (err) {

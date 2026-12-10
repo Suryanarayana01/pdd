@@ -33,7 +33,23 @@ object MockAIEngine {
         }
     }
 
+    private fun isEmulator(): Boolean {
+        val fp = android.os.Build.FINGERPRINT
+        val model = android.os.Build.MODEL
+        val hw = android.os.Build.HARDWARE
+        return fp.startsWith("generic") ||
+            fp.startsWith("unknown") ||
+            model.contains("google_sdk") ||
+            model.contains("Emulator") ||
+            model.contains("Android SDK built for x86") ||
+            hw.contains("goldfish") ||
+            hw.contains("ranchu")
+    }
+
     fun generatePrediction(data: AssessmentData): PredictionResults {
+        if (!isEmulator()) {
+            return fallbackLocalPrediction(data)
+        }
         try {
             val json = JSONObject().apply {
                 put("age", data.age.toDoubleOrNull() ?: 30.0)
@@ -148,13 +164,17 @@ object MockAIEngine {
             riskPercentage = diabetesRisk,
             riskLevel = getRiskLevel(diabetesRisk),
             confidenceScore = 73,
-            primaryInsight = if (diabetesRisk > 50) "Elevated blood sugar and BMI are primary drivers." else "Healthy metrics indicate low risk.",
+            primaryInsight = when {
+                diabetesRisk >= 70 -> "Elevated blood sugar and metabolic load indicate high diabetes risk."
+                diabetesRisk >= 30 -> "Moderate metabolic indicators detected; preventive lifestyle adjustments advised."
+                else -> "Healthy blood glucose and metabolic metrics indicate low risk."
+            },
             contributingFactors = listOf(
                 ContributingFactor("Blood Sugar", sugarWeight, "#f43f5e", "Your fasting blood sugar of $bloodSugar mg/dL highly influences this score."),
                 ContributingFactor("BMI", bmiWeight, "#f59e0b", String.format(Locale.US, "Your calculated BMI is %.1f.", bmi)),
                 ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Your exercise frequency (${data.exerciseFrequency}) serves as a modifying factor.")
             ),
-            recommendation = if (diabetesRisk > 50) "Adopt a low-glycemic Mediterranean diet, reduce refined carbohydrates, and engage in at least 150 minutes of weekly aerobic exercise." else "Maintain a balanced, nutrient-dense diet and continue regular physical activity to sustain optimal metabolic health."
+            recommendation = if (diabetesRisk >= 50) "Adopt a low-glycemic Mediterranean diet, reduce refined carbohydrates, and engage in at least 150 minutes of weekly aerobic exercise." else "Maintain a balanced, nutrient-dense diet and continue regular physical activity to sustain optimal metabolic health."
         )
 
         var htnRisk = 15 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + exerciseWeight
@@ -164,13 +184,17 @@ object MockAIEngine {
             riskPercentage = htnRisk,
             riskLevel = getRiskLevel(htnRisk),
             confidenceScore = 74,
-            primaryInsight = if (htnRisk > 50) "High systolic pressure and lifestyle factors increase risk." else "Blood pressure is well within normal ranges.",
+            primaryInsight = when {
+                htnRisk >= 70 -> "Elevated systolic pressure and vascular stress factors increase hypertension risk."
+                htnRisk >= 30 -> "Moderate blood pressure or lifestyle risk factors detected; regular monitoring recommended."
+                else -> "Blood pressure is well within normal ranges."
+            },
             contributingFactors = listOf(
                 ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "Your systolic reading of $sysBP mmHg is a major factor."),
                 ContributingFactor("Age", ageWeight, "#94a3b8", "Vascular elasticity typically decreases with age."),
                 ContributingFactor("Smoking", smokingWeight, "#f59e0b", "Smoking status (${data.smokingStatus}) directly impacts arterial health.")
             ),
-            recommendation = if (htnRisk > 50) "Reduce dietary sodium intake below 1,500mg/day, engage in daily stress-reduction practices, and monitor blood pressure bi-weekly." else "Maintain low-sodium dietary habits, stay hydrated, and continue routine blood pressure screenings."
+            recommendation = if (htnRisk >= 50) "Reduce dietary sodium intake below 1,500mg/day, engage in daily stress-reduction practices, and monitor blood pressure bi-weekly." else "Maintain low-sodium dietary habits, stay hydrated, and continue routine blood pressure screenings."
         )
 
         var heartRisk = 5 + ageWeight + bmiWeight + sysBPWeight + smokingWeight + (sugarWeight / 2) + exerciseWeight
@@ -183,7 +207,11 @@ object MockAIEngine {
             riskPercentage = heartRisk,
             riskLevel = getRiskLevel(heartRisk),
             confidenceScore = 69,
-            primaryInsight = if (heartRisk > 50) "Multiple compounding risk factors detected. Consult a physician." else "Your overall cardiovascular profile is strong.",
+            primaryInsight = when {
+                heartRisk >= 70 -> "Multiple compounding cardiovascular risk factors detected. Consult a physician."
+                heartRisk >= 30 -> "Moderate cardiovascular risk indicators present; focus on regular aerobic activity and heart-healthy habits."
+                else -> "Your overall cardiovascular profile is strong."
+            },
             contributingFactors = listOf(
                 ContributingFactor("Blood Pressure", sysBPWeight, "#f43f5e", "High blood pressure strains the heart over time."),
                 ContributingFactor("Symptoms", if (data.symptoms.isNotEmpty()) 15 else 0, "#0ea5e9", "Reported symptoms like shortness of breath are heavily weighted."),

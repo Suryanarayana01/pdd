@@ -162,7 +162,11 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const assessmentsRef = collection(db, 'assessments');
         const q = query(assessmentsRef, where('userId', '==', user.uid));
-        const querySnapshot = await getDocs(q);
+        const querySnapshot = await Promise.race([
+          getDocs(q),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
+        ]);
+        if (!querySnapshot) return;
 
         const cloudRecords: HealthAssessmentRecord[] = [];
         querySnapshot.forEach((docSnap) => {
@@ -173,8 +177,11 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // Also check user subcollection
         try {
           const userAssessmentsRef = collection(db, 'users', user.uid, 'assessments');
-          const subSnapshot = await getDocs(userAssessmentsRef);
-          subSnapshot.forEach((docSnap) => {
+          const subSnapshot = await Promise.race([
+            getDocs(userAssessmentsRef),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
+          ]);
+          subSnapshot?.forEach((docSnap) => {
             const data = docSnap.data() as HealthAssessmentRecord;
             if (!cloudRecords.some(r => r.id === data.id)) {
               cloudRecords.push(data);
@@ -306,16 +313,20 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // 3. Persist to Firebase Firestore if authenticated
+    // 3. Persist to Firebase Firestore in background with non-blocking timeout
+    // so offline/unprovisioned Firestore never stalls the Saving -> Prediction transition.
     if (user && user.uid) {
-      try {
-        // Save to top-level assessments collection
-        await setDoc(doc(db, 'assessments', recordId), newRecord);
-        // Also save to user subcollection for security rule isolation
-        await setDoc(doc(db, 'users', user.uid, 'assessments', recordId), newRecord);
-      } catch (err) {
+      const firestoreWrite = Promise.all([
+        setDoc(doc(db, 'assessments', recordId), newRecord),
+        setDoc(doc(db, 'users', user.uid, 'assessments', recordId), newRecord)
+      ]).catch((err) => {
         console.warn("[MediTrust AI] Firestore assessment write notice:", err);
-      }
+      });
+
+      await Promise.race([
+        firestoreWrite,
+        new Promise<void>((resolve) => setTimeout(resolve, 1200))
+      ]);
     }
 
     // 4. Send Notifications
