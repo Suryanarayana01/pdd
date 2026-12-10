@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
-import { doc, setDoc, getDocs, onSnapshot, collection, query, where } from 'firebase/firestore';
-import { db } from '../firebase';
+import { supabase } from '../supabase';
 import { STORAGE_KEYS } from '../utils/authStorage';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'db-not-created' | 'offline';
@@ -75,6 +74,25 @@ export interface NotificationItem {
   read: boolean;
 }
 
+interface SupabaseAssessmentRow {
+  id: string;
+  user_id: string;
+  age: string | null;
+  gender: string | null;
+  height: string | null;
+  weight: string | null;
+  blood_pressure: string | null;
+  blood_sugar: string | null;
+  heart_rate: string | null;
+  smoking_status: string | null;
+  exercise_frequency: string | null;
+  symptoms: string[] | null;
+  prediction: PredictionResults | null;
+  date_generated: string | null;
+  report_exported_at?: string | null;
+  created_at: string;
+}
+
 interface HealthContextType {
   assessmentData: AssessmentData | null;
   setAssessmentData: (data: AssessmentData) => void;
@@ -108,6 +126,71 @@ interface HealthContextType {
 
 const HealthContext = createContext<HealthContextType | undefined>(undefined);
 
+function computeBmiValue(heightRaw: string | number, weightRaw: string | number): number {
+  const heightCm = Number(heightRaw) || 170;
+  const weightKg = Number(weightRaw) || 70;
+  return heightCm > 0 ? Number((weightKg / Math.pow(heightCm / 100, 2)).toFixed(1)) : 22.0;
+}
+
+function rowToRecord(row: SupabaseAssessmentRow, email: string): HealthAssessmentRecord | null {
+  if (!row?.id || !row.prediction) return null;
+  const assessmentData: AssessmentData = {
+    age: row.age ?? '',
+    gender: row.gender ?? 'Male',
+    height: row.height ?? '',
+    weight: row.weight ?? '',
+    bloodPressure: row.blood_pressure ?? '',
+    bloodSugar: row.blood_sugar ?? '',
+    heartRate: row.heart_rate ?? '',
+    smokingStatus: row.smoking_status ?? 'Never',
+    exerciseFrequency: row.exercise_frequency ?? 'Weekly',
+    symptoms: Array.isArray(row.symptoms) ? row.symptoms : [],
+  };
+  const createdAt = row.created_at || new Date().toISOString();
+  const dateFormatted =
+    row.date_generated ||
+    row.prediction.dateGenerated ||
+    new Date(createdAt).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+
+  return {
+    id: row.id,
+    userId: row.user_id,
+    userEmail: email,
+    createdAt,
+    dateFormatted,
+    assessmentData,
+    predictionResults: {
+      ...row.prediction,
+      dateGenerated: row.prediction.dateGenerated || dateFormatted,
+    },
+    bmi: computeBmiValue(assessmentData.height, assessmentData.weight),
+  };
+}
+
+function recordToSupabaseRow(uid: string, record: HealthAssessmentRecord) {
+  return {
+    id: record.id,
+    user_id: uid,
+    age: String(record.assessmentData.age ?? ''),
+    gender: String(record.assessmentData.gender ?? ''),
+    height: String(record.assessmentData.height ?? ''),
+    weight: String(record.assessmentData.weight ?? ''),
+    blood_pressure: String(record.assessmentData.bloodPressure ?? ''),
+    blood_sugar: String(record.assessmentData.bloodSugar ?? ''),
+    heart_rate: String(record.assessmentData.heartRate ?? ''),
+    smoking_status: String(record.assessmentData.smokingStatus ?? 'Never'),
+    exercise_frequency: String(record.assessmentData.exerciseFrequency ?? 'Weekly'),
+    symptoms: record.assessmentData.symptoms ?? [],
+    prediction: record.predictionResults,
+    date_generated: record.predictionResults.dateGenerated || record.dateFormatted,
+    created_at: record.createdAt,
+  };
+}
+
 export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
 
@@ -117,98 +200,109 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [assessmentRecords, setAssessmentRecords] = useState<HealthAssessmentRecord[]>([]);
   const [activeRecord, setActiveRecord] = useState<HealthAssessmentRecord | null>(null);
 
-  // User-isolated states
   const [reminders, setReminders] = useState<HealthReminder[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
   const migratedIdsRef = useRef<Set<string>>(new Set());
 
-  const persistRecordToSubcollections = useCallback(async (uid: string, record: HealthAssessmentRecord) => {
-    const predictionPayload = {
-      id: record.id,
-      assessmentId: record.id,
-      userId: uid,
-      createdAt: record.createdAt,
-      dateGenerated: record.predictionResults.dateGenerated || record.dateFormatted,
-      ...record.predictionResults,
-    };
-    const reportPayload = {
-      reportId: record.id,
-      assessmentId: record.id,
-      userId: uid,
-      createdAt: record.createdAt,
-      dateFormatted: record.dateFormatted,
-      bmi: record.bmi,
-      diabetesRisk: record.predictionResults.diabetes.riskPercentage,
-      hypertensionRisk: record.predictionResults.hypertension.riskPercentage,
-      heartDiseaseRisk: record.predictionResults.heartDisease.riskPercentage,
-      strokeRisk: record.predictionResults.stroke?.riskPercentage ?? null,
-      kidneyDiseaseRisk: record.predictionResults.kidneyDisease?.riskPercentage ?? null,
-      respiratoryRisk: record.predictionResults.respiratory?.riskPercentage ?? null,
-      platform: 'web',
-    };
-
-    await Promise.all([
-      setDoc(doc(db, 'assessments', record.id), record, { merge: true }),
-      setDoc(doc(db, 'users', uid, 'assessments', record.id), record, { merge: true }),
-      setDoc(doc(db, 'users', uid, 'predictions', record.id), predictionPayload, { merge: true }),
-      setDoc(doc(db, 'users', uid, 'reports', record.id), reportPayload, { merge: true }),
-    ]);
+  const persistRecordToSupabase = useCallback(async (uid: string, record: HealthAssessmentRecord) => {
+    const row = recordToSupabaseRow(uid, record);
+    const { error } = await supabase.from('assessments').upsert(row, { onConflict: 'id' });
+    if (error) {
+      throw error;
+    }
   }, []);
 
-  const mergeAndApplyRecords = useCallback((cloudList: HealthAssessmentRecord[], email: string, uid?: string) => {
-    let cachedLocal: HealthAssessmentRecord[] = [];
-    try {
-      const storedRecords = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
-      if (storedRecords) cachedLocal = JSON.parse(storedRecords);
-    } catch {
-      // Ignore corrupt cache
-    }
-
-    const byId = new Map<string, HealthAssessmentRecord>();
-    cloudList.forEach((r) => {
-      if (r && r.id) byId.set(r.id, r);
-    });
-    cachedLocal.forEach((r) => {
-      if (r && r.id && !byId.has(r.id)) byId.set(r.id, r);
-    });
-
-    const merged = Array.from(byId.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-
-    // Safely migrate unique local-only records to Cloud Firestore once without duplicating
-    if (uid && !uid.includes('sandbox')) {
-      const cloudIds = new Set(cloudList.map((r) => r.id));
-      const pendingLocal = cachedLocal.filter(
-        (r) => r?.id && !cloudIds.has(r.id) && !migratedIdsRef.current.has(r.id)
-      );
-      pendingLocal.forEach((localRec) => {
-        migratedIdsRef.current.add(localRec.id);
-        const normalizedRec: HealthAssessmentRecord = { ...localRec, userId: uid, userEmail: email };
-        void persistRecordToSubcollections(uid, normalizedRec).catch(() => {});
-      });
-    }
-
-    if (merged.length > 0) {
-      setAssessmentRecords(merged);
-      setActiveRecord((curr) => (curr ? merged.find((m) => m.id === curr.id) || merged[0] : merged[0]));
-      setAssessmentDataState(merged[0].assessmentData);
-      setPredictionResultsState(merged[0].predictionResults);
-      setPredictionHistoryState(merged.map((r) => r.predictionResults));
-
+  const mergeAndApplyRecords = useCallback(
+    (cloudList: HealthAssessmentRecord[], email: string, uid?: string) => {
+      let cachedLocal: HealthAssessmentRecord[] = [];
       try {
-        localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(merged));
-        localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(merged[0].assessmentData));
-        localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(merged[0].predictionResults));
-        localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify(merged.map((r) => r.predictionResults)));
+        const storedRecords = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
+        if (storedRecords) cachedLocal = JSON.parse(storedRecords);
       } catch {
-        // LocalStorage quota fallback
+        // Ignore corrupt cache
       }
-    }
-  }, [persistRecordToSubcollections]);
 
-  // 1. Real-time Firestore + Local Cache Synchronization
+      const byId = new Map<string, HealthAssessmentRecord>();
+      cloudList.forEach((r) => {
+        if (r && r.id) byId.set(r.id, r);
+      });
+      cachedLocal.forEach((r) => {
+        if (r && r.id && !byId.has(r.id)) byId.set(r.id, r);
+      });
+
+      const merged = Array.from(byId.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
+      if (uid && !uid.includes('sandbox')) {
+        const cloudIds = new Set(cloudList.map((r) => r.id));
+        const pendingLocal = cachedLocal.filter(
+          (r) => r?.id && !cloudIds.has(r.id) && !migratedIdsRef.current.has(r.id)
+        );
+        pendingLocal.forEach((localRec) => {
+          migratedIdsRef.current.add(localRec.id);
+          const normalizedRec: HealthAssessmentRecord = { ...localRec, userId: uid, userEmail: email };
+          void persistRecordToSupabase(uid, normalizedRec).catch(() => {});
+        });
+      }
+
+      if (merged.length > 0) {
+        setAssessmentRecords(merged);
+        setActiveRecord((curr) => (curr ? merged.find((m) => m.id === curr.id) || merged[0] : merged[0]));
+        setAssessmentDataState(merged[0].assessmentData);
+        setPredictionResultsState(merged[0].predictionResults);
+        setPredictionHistoryState(merged.map((r) => r.predictionResults));
+
+        try {
+          localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(merged));
+          localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(merged[0].assessmentData));
+          localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(merged[0].predictionResults));
+          localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify(merged.map((r) => r.predictionResults)));
+        } catch {
+          // LocalStorage quota fallback
+        }
+      }
+    },
+    [persistRecordToSupabase]
+  );
+
+  const fetchAssessmentsFromSupabase = useCallback(
+    async (uid: string, email: string) => {
+      setCloudSyncStatus('syncing');
+      try {
+        const { data, error } = await supabase
+          .from('assessments')
+          .select('*')
+          .eq('user_id', uid)
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          const msg = (error.message || '').toLowerCase();
+          if (error.code === 'PGRST205' || error.code === '42P01' || msg.includes('does not exist')) {
+            setCloudSyncStatus('db-not-created');
+          } else {
+            setCloudSyncStatus('offline');
+          }
+          console.warn('[MediTrust AI] Supabase assessments sync notice:', error.message);
+          return;
+        }
+
+        const records = ((data || []) as SupabaseAssessmentRow[])
+          .map((row) => rowToRecord(row, email))
+          .filter((r): r is HealthAssessmentRecord => r !== null);
+
+        setCloudSyncStatus('synced');
+        mergeAndApplyRecords(records, email, uid);
+      } catch (err) {
+        setCloudSyncStatus('offline');
+        console.warn('[MediTrust AI] Supabase fetch error:', err);
+      }
+    },
+    [mergeAndApplyRecords]
+  );
+
+  // 1. Real-time Supabase Postgres + Local Cache Synchronization
   useEffect(() => {
     if (!user || !user.email) {
       Promise.resolve().then(() => {
@@ -262,108 +356,49 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const subMap = new Map<string, HealthAssessmentRecord>();
-    const rootMap = new Map<string, HealthAssessmentRecord>();
+    void fetchAssessmentsFromSupabase(user.uid, email);
 
-    const handleSnapshotError = (err: { code?: string; message?: string }) => {
-      const msg = (err?.message || '').toLowerCase();
-      if (err?.code === 'not-found' || msg.includes('does not exist')) {
-        setCloudSyncStatus('db-not-created');
-      } else {
-        setCloudSyncStatus('offline');
-      }
-      console.warn('[MediTrust AI] Firestore realtime sync notice:', err?.message || err);
-    };
-
-    const emitMerged = () => {
-      const combined = new Map<string, HealthAssessmentRecord>();
-      subMap.forEach((v, k) => combined.set(k, v));
-      rootMap.forEach((v, k) => {
-        if (!combined.has(k)) combined.set(k, v);
-      });
-      setCloudSyncStatus('synced');
-      mergeAndApplyRecords(Array.from(combined.values()), email, user.uid);
-    };
-
-    const unsubSub = onSnapshot(
-      collection(db, 'users', user.uid, 'assessments'),
-      (snap) => {
-        subMap.clear();
-        snap.forEach((docSnap) => {
-          const rec = docSnap.data() as HealthAssessmentRecord;
-          subMap.set(rec.id || docSnap.id, { ...rec, id: rec.id || docSnap.id });
-        });
-        emitMerged();
-      },
-      handleSnapshotError
-    );
-
-    const unsubRoot = onSnapshot(
-      query(collection(db, 'assessments'), where('userId', '==', user.uid)),
-      (snap) => {
-        rootMap.clear();
-        snap.forEach((docSnap) => {
-          const rec = docSnap.data() as HealthAssessmentRecord;
-          rootMap.set(rec.id || docSnap.id, { ...rec, id: rec.id || docSnap.id });
-        });
-        emitMerged();
-      },
-      handleSnapshotError
-    );
+    const channel = supabase
+      .channel(`meditrust_assessments_${user.uid}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'assessments',
+          filter: `user_id=eq.${user.uid}`,
+        },
+        () => {
+          void fetchAssessmentsFromSupabase(user.uid, email);
+        }
+      )
+      .subscribe();
 
     return () => {
-      unsubSub();
-      unsubRoot();
+      void supabase.removeChannel(channel);
     };
-  }, [user, mergeAndApplyRecords]);
+  }, [user, fetchAssessmentsFromSupabase]);
 
   const refreshCloudData = useCallback(async () => {
     if (!user?.uid || !user.email || user.uid.includes('sandbox')) return;
-    setCloudSyncStatus('syncing');
-    try {
-      const [subSnap, rootSnap] = await Promise.all([
-        getDocs(collection(db, 'users', user.uid, 'assessments')),
-        getDocs(query(collection(db, 'assessments'), where('userId', '==', user.uid))),
-      ]);
-      const combined = new Map<string, HealthAssessmentRecord>();
-      subSnap.forEach((d) => {
-        const rec = d.data() as HealthAssessmentRecord;
-        combined.set(rec.id || d.id, { ...rec, id: rec.id || d.id });
-      });
-      rootSnap.forEach((d) => {
-        const rec = d.data() as HealthAssessmentRecord;
-        if (!combined.has(rec.id || d.id)) combined.set(rec.id || d.id, { ...rec, id: rec.id || d.id });
-      });
-      setCloudSyncStatus('synced');
-      mergeAndApplyRecords(Array.from(combined.values()), user.email.toLowerCase().trim(), user.uid);
-    } catch (err: unknown) {
-      const e = err as { code?: string; message?: string };
-      setCloudSyncStatus(e?.code === 'not-found' ? 'db-not-created' : 'offline');
-    }
-  }, [user, mergeAndApplyRecords]);
+    await fetchAssessmentsFromSupabase(user.uid, user.email.toLowerCase().trim());
+  }, [user, fetchAssessmentsFromSupabase]);
 
-  const recordReportExport = useCallback(async (info: { assessmentId: string; filename: string }) => {
-    if (!user?.uid || user.uid.includes('sandbox')) return;
-    try {
-      await Promise.race([
-        setDoc(
-          doc(db, 'users', user.uid, 'reports', info.assessmentId),
-          {
-            reportId: info.assessmentId,
-            assessmentId: info.assessmentId,
-            userId: user.uid,
-            filename: info.filename,
-            exportedAt: new Date().toISOString(),
-            platform: 'web',
-          },
-          { merge: true }
-        ),
-        new Promise<void>((resolve) => setTimeout(resolve, 1200)),
-      ]);
-    } catch {
-      // Non-blocking report metadata note
-    }
-  }, [user]);
+  const recordReportExport = useCallback(
+    async (info: { assessmentId: string; filename: string }) => {
+      if (!user?.uid || user.uid.includes('sandbox')) return;
+      try {
+        await supabase
+          .from('assessments')
+          .update({ report_exported_at: new Date().toISOString() })
+          .eq('id', info.assessmentId)
+          .eq('user_id', user.uid);
+      } catch {
+        // Non-blocking report metadata note
+      }
+    },
+    [user]
+  );
 
   const setAssessmentData = (data: AssessmentData) => {
     setAssessmentDataState(data);
@@ -380,7 +415,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addPredictionToHistory = (results: PredictionResults) => {
-    setPredictionHistoryState(prev => {
+    setPredictionHistoryState((prev) => {
       const updated = [results, ...prev];
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.historyKey(user.email), JSON.stringify(updated));
@@ -396,21 +431,19 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const saveAssessmentAndPrediction = async (
-    data: AssessmentData, 
+    data: AssessmentData,
     results: PredictionResults
   ): Promise<HealthAssessmentRecord> => {
-    const heightCm = Number(data.height) || 170;
-    const weightKg = Number(data.weight) || 70;
-    const bmi = heightCm > 0 ? Number((weightKg / Math.pow(heightCm / 100, 2)).toFixed(1)) : 22.0;
+    const bmi = computeBmiValue(data.height, data.weight);
 
     const recordId = `assessment_${user?.uid || 'patient'}_${Date.now()}`;
     const nowIso = new Date().toISOString();
-    const dateFormatted = new Date().toLocaleDateString('en-US', { 
-      year: 'numeric', 
-      month: 'short', 
+    const dateFormatted = new Date().toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
       day: 'numeric',
-      hour: '2-digit', 
-      minute: '2-digit' 
+      hour: '2-digit',
+      minute: '2-digit',
     });
 
     const newRecord: HealthAssessmentRecord = {
@@ -421,50 +454,45 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       dateFormatted,
       assessmentData: data,
       predictionResults: results,
-      bmi
+      bmi,
     };
 
-    // 1. Update React states
     setActiveRecord(newRecord);
     setAssessmentDataState(data);
     setPredictionResultsState(results);
-    setPredictionHistoryState(prev => [results, ...prev]);
-    setAssessmentRecords(prev => [newRecord, ...prev.filter(r => r.id !== recordId)]);
+    setPredictionHistoryState((prev) => [results, ...prev]);
+    setAssessmentRecords((prev) => [newRecord, ...prev.filter((r) => r.id !== recordId)]);
 
-    // 2. Persist to user-isolated localStorage
     if (user?.email) {
       const email = user.email.toLowerCase();
       try {
         localStorage.setItem(STORAGE_KEYS.assessmentKey(email), JSON.stringify(data));
         localStorage.setItem(STORAGE_KEYS.predictionsKey(email), JSON.stringify(results));
-        
+
         const existingStored = localStorage.getItem(STORAGE_KEYS.recordsKey(email));
         const list: HealthAssessmentRecord[] = existingStored ? JSON.parse(existingStored) : [];
-        const filtered = list.filter(r => r.id !== recordId);
+        const filtered = list.filter((r) => r.id !== recordId);
         filtered.unshift(newRecord);
         localStorage.setItem(STORAGE_KEYS.recordsKey(email), JSON.stringify(filtered));
         localStorage.setItem(STORAGE_KEYS.historyKey(email), JSON.stringify([results, ...predictionHistory]));
       } catch (err) {
-        console.warn("[MediTrust AI] Local storage write notice:", err);
+        console.warn('[MediTrust AI] Local storage write notice:', err);
       }
     }
 
-    // 3. Persist to Firebase Firestore subcollections (assessments, predictions, reports)
-    // and legacy root mirror in background with non-blocking timeout.
     if (user && user.uid && !user.uid.includes('sandbox')) {
-      const firestoreWrite = persistRecordToSubcollections(user.uid, newRecord)
+      const cloudWrite = persistRecordToSupabase(user.uid, newRecord)
         .then(() => setCloudSyncStatus('synced'))
         .catch((err) => {
-          console.warn("[MediTrust AI] Firestore assessment write notice:", err);
+          console.warn('[MediTrust AI] Supabase assessment write notice:', err);
         });
 
       await Promise.race([
-        firestoreWrite,
-        new Promise<void>((resolve) => setTimeout(resolve, 1200))
+        cloudWrite,
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
       ]);
     }
 
-    // 4. Send Notifications
     addNotification(
       'Assessment Completed',
       `Your health assessment was recorded successfully with BMI of ${bmi} kg/m².`,
@@ -484,9 +512,9 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const addReminder = (reminder: Omit<HealthReminder, 'id'>) => {
     const newReminder: HealthReminder = {
       ...reminder,
-      id: `rem_${Date.now()}`
+      id: `rem_${Date.now()}`,
     };
-    setReminders(prev => {
+    setReminders((prev) => {
       const updated = [...prev, newReminder];
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
@@ -496,8 +524,8 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const toggleReminder = (id: string) => {
-    setReminders(prev => {
-      const updated = prev.map(r => r.id === id ? { ...r, completed: !r.completed } : r);
+    setReminders((prev) => {
+      const updated = prev.map((r) => (r.id === id ? { ...r, completed: !r.completed } : r));
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
       }
@@ -506,8 +534,8 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteReminder = (id: string) => {
-    setReminders(prev => {
-      const updated = prev.filter(r => r.id !== id);
+    setReminders((prev) => {
+      const updated = prev.filter((r) => r.id !== id);
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
       }
@@ -516,8 +544,8 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const updateReminder = (id: string, updatedFields: Partial<HealthReminder>) => {
-    setReminders(prev => {
-      const updated = prev.map(r => r.id === id ? { ...r, ...updatedFields } : r);
+    setReminders((prev) => {
+      const updated = prev.map((r) => (r.id === id ? { ...r, ...updatedFields } : r));
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.remindersKey(user.email), JSON.stringify(updated));
       }
@@ -525,34 +553,37 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   };
 
-  const addNotification = useCallback((
-    title: string,
-    description: string,
-    type: NotificationItem['type'],
-    severity: NotificationItem['severity']
-  ) => {
-    const newNotif: NotificationItem = {
-      id: `notif_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-      title,
-      description,
-      type,
-      severity,
-      timestamp: 'Just now',
-      read: false
-    };
+  const addNotification = useCallback(
+    (
+      title: string,
+      description: string,
+      type: NotificationItem['type'],
+      severity: NotificationItem['severity']
+    ) => {
+      const newNotif: NotificationItem = {
+        id: `notif_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+        title,
+        description,
+        type,
+        severity,
+        timestamp: 'Just now',
+        read: false,
+      };
 
-    setNotifications(prev => {
-      const updated = [newNotif, ...prev];
-      if (user?.email) {
-        localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
-      }
-      return updated;
-    });
-  }, [user]);
+      setNotifications((prev) => {
+        const updated = [newNotif, ...prev];
+        if (user?.email) {
+          localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
 
   const markNotificationRead = (id: string) => {
-    setNotifications(prev => {
-      const updated = prev.map(n => n.id === id ? { ...n, read: true } : n);
+    setNotifications((prev) => {
+      const updated = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
       }
@@ -561,8 +592,8 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const markAllNotificationsRead = () => {
-    setNotifications(prev => {
-      const updated = prev.map(n => ({ ...n, read: true }));
+    setNotifications((prev) => {
+      const updated = prev.map((n) => ({ ...n, read: true }));
       if (user?.email) {
         localStorage.setItem(STORAGE_KEYS.notificationsKey(user.email), JSON.stringify(updated));
       }
@@ -578,31 +609,33 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   return (
-    <HealthContext.Provider value={{
-      assessmentData,
-      setAssessmentData,
-      predictionResults,
-      setPredictionResults,
-      predictionHistory,
-      addPredictionToHistory,
-      assessmentRecords,
-      activeRecord,
-      selectAssessmentRecord,
-      saveAssessmentAndPrediction,
-      cloudSyncStatus,
-      refreshCloudData,
-      recordReportExport,
-      reminders,
-      notifications,
-      addReminder,
-      toggleReminder,
-      deleteReminder,
-      updateReminder,
-      addNotification,
-      markNotificationRead,
-      markAllNotificationsRead,
-      clearNotifications
-    }}>
+    <HealthContext.Provider
+      value={{
+        assessmentData,
+        setAssessmentData,
+        predictionResults,
+        setPredictionResults,
+        predictionHistory,
+        addPredictionToHistory,
+        assessmentRecords,
+        activeRecord,
+        selectAssessmentRecord,
+        saveAssessmentAndPrediction,
+        cloudSyncStatus,
+        refreshCloudData,
+        recordReportExport,
+        reminders,
+        notifications,
+        addReminder,
+        toggleReminder,
+        deleteReminder,
+        updateReminder,
+        addNotification,
+        markNotificationRead,
+        markAllNotificationsRead,
+        clearNotifications,
+      }}
+    >
       {children}
     </HealthContext.Provider>
   );
@@ -611,7 +644,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 export const useHealthContext = () => {
   const context = useContext(HealthContext);
   if (context === undefined) {
-    throw new Error('useHealthContext must be used within a HealthProvider');
+    throw new Error('useHealthContext must be used within an AuthProvider');
   }
   return context;
 };

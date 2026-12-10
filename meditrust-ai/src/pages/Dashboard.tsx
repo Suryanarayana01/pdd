@@ -140,10 +140,10 @@ export default function Dashboard() {
             <ShieldAlert size={18} className="text-amber-600 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold text-amber-900">
-                Cloud Firestore Database Not Created Yet (<code className="font-mono">meditrust-ai</code>)
+                Supabase Database Tables Not Ready (<code className="font-mono">meditrust-ai</code>)
               </p>
               <p className="text-amber-800 mt-0.5 leading-relaxed">
-                Your assessments are currently saved only in this browser. To sync your records across browsers and the Android mobile app when logging in with the same account, create the <code className="font-mono">(default)</code> Firestore database in Firebase Console and publish <code className="font-mono">firestore.rules</code>.
+                Your assessments are currently saved only in this browser. To sync your records across browsers and Android when signing in with the same account, make sure <code className="font-mono">public.profiles</code> and <code className="font-mono">public.assessments</code> are created in Supabase SQL Editor.
               </p>
             </div>
           </div>

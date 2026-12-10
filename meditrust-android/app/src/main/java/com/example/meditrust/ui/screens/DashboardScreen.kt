@@ -212,13 +212,13 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "Cloud Sync Waiting on Firestore Setup",
+                            text = "Cloud Sync Waiting on Supabase Setup",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = DarkNavy
                         )
                         Text(
-                            text = "Firestore (default) database does not exist on project meditrust-ai yet. Create it in Firebase Console to sync data across Web & Mobile.",
+                            text = "Supabase tables (profiles / assessments) are not reachable yet. Verify SQL schema and internet connection to sync across Web & Mobile.",
                             fontSize = 11.sp,
                             color = SlateDark,
                             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)

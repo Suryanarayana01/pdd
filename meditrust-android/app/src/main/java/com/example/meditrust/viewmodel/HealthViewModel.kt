@@ -4,26 +4,24 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.meditrust.data.SharedPreferencesManager
+import com.example.meditrust.data.SupabaseApi
+import com.example.meditrust.data.SupabaseAssessmentsResult
+import com.example.meditrust.data.SupabaseAuthResult
 import com.example.meditrust.model.*
 import com.example.meditrust.utils.MockAIEngine
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 
 class HealthViewModel(application: Application) : AndroidViewModel(application) {
     private val db = SharedPreferencesManager(application)
-    private val firestore = FirebaseFirestore.getInstance()
-    private val auth = FirebaseAuth.getInstance()
 
     private val _assessmentData = MutableStateFlow<AssessmentData?>(null)
     val assessmentData: StateFlow<AssessmentData?> = _assessmentData.asStateFlow()
@@ -49,138 +47,96 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     private val _feedbacks = MutableStateFlow<List<FeedbackItem>>(emptyList())
     val feedbacks: StateFlow<List<FeedbackItem>> = _feedbacks.asStateFlow()
 
-    private var userAssessmentsListener: ListenerRegistration? = null
-    private var rootAssessmentsListener: ListenerRegistration? = null
-    private val subDocsCache = linkedMapOf<String, DocumentSnapshot>()
-    private val rootDocsCache = linkedMapOf<String, DocumentSnapshot>()
+    private var lastSubmittedRecordId: String? = null
     private var didAttemptLocalMigrationForUid: String? = null
 
     init {
         loadUserData()
     }
 
-    private fun parseFactors(raw: Any?): List<ContributingFactor> {
-        if (raw !is List<*>) return emptyList()
-        return raw.mapNotNull { item ->
-            if (item is Map<*, *>) {
+    private fun parseFactors(arr: JSONArray?): List<ContributingFactor> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<ContributingFactor>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            list.add(
                 ContributingFactor(
-                    name = item["name"] as? String ?: "",
-                    weight = (item["weight"] as? Number)?.toInt() ?: 0,
-                    color = item["color"] as? String ?: "#000000",
-                    description = item["description"] as? String ?: ""
+                    name = item.optString("name", ""),
+                    weight = item.optInt("weight", 0),
+                    color = item.optString("color", "#000000"),
+                    description = item.optString("description", "")
                 )
-            } else null
+            )
         }
+        return list
     }
 
-    private fun mapRisk(riskMap: Map<*, *>?, defaultConf: Int): RiskPrediction {
+    private fun mapRisk(obj: JSONObject?, defaultConf: Int): RiskPrediction {
         return RiskPrediction(
-            riskPercentage = (riskMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
-            riskLevel = riskMap?.get("riskLevel") as? String ?: "Low",
-            confidenceScore = (riskMap?.get("confidenceScore") as? Number)?.toInt() ?: defaultConf,
-            primaryInsight = riskMap?.get("primaryInsight") as? String ?: "",
-            contributingFactors = parseFactors(riskMap?.get("contributingFactors")),
-            recommendation = riskMap?.get("recommendation") as? String ?: ""
+            riskPercentage = obj?.optInt("riskPercentage", 15) ?: 15,
+            riskLevel = obj?.optString("riskLevel", "Low") ?: "Low",
+            confidenceScore = obj?.optInt("confidenceScore", defaultConf) ?: defaultConf,
+            primaryInsight = obj?.optString("primaryInsight", "") ?: "",
+            contributingFactors = parseFactors(obj?.optJSONArray("contributingFactors")),
+            recommendation = obj?.optString("recommendation", "") ?: ""
         )
     }
 
-    private fun riskToMap(r: RiskPrediction) = hashMapOf(
-        "riskPercentage" to r.riskPercentage,
-        "riskLevel" to r.riskLevel,
-        "confidenceScore" to r.confidenceScore,
-        "primaryInsight" to r.primaryInsight,
-        "recommendation" to r.recommendation,
-        "contributingFactors" to r.contributingFactors.map { f ->
-            hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
+    private fun riskToJson(r: RiskPrediction): JSONObject = JSONObject().apply {
+        put("riskPercentage", r.riskPercentage)
+        put("riskLevel", r.riskLevel)
+        put("confidenceScore", r.confidenceScore)
+        put("primaryInsight", r.primaryInsight)
+        put("recommendation", r.recommendation)
+        put("contributingFactors", JSONArray().apply {
+            r.contributingFactors.forEach { f ->
+                put(JSONObject().apply {
+                    put("name", f.name)
+                    put("weight", f.weight)
+                    put("color", f.color)
+                    put("description", f.description)
+                })
+            }
+        })
+    }
+
+    private fun buildSupabaseRow(
+        recordId: String,
+        uid: String,
+        nowIso: String,
+        data: AssessmentData,
+        results: PredictionResults
+    ): JSONObject {
+        val predObj = JSONObject().apply {
+            put("dateGenerated", results.dateGenerated)
+            put("diabetes", riskToJson(results.diabetes))
+            put("hypertension", riskToJson(results.hypertension))
+            put("heartDisease", riskToJson(results.heartDisease))
+            results.stroke?.let { put("stroke", riskToJson(it)) }
+            results.kidneyDisease?.let { put("kidneyDisease", riskToJson(it)) }
+            results.respiratory?.let { put("respiratory", riskToJson(it)) }
         }
-    )
-
-    private fun buildAssessmentFirestorePayload(
-        recordId: String,
-        uid: String,
-        email: String,
-        nowIso: String,
-        data: AssessmentData,
-        results: PredictionResults
-    ): HashMap<String, Any> {
-        val predMap = hashMapOf<String, Any>(
-            "dateGenerated" to results.dateGenerated,
-            "diabetes" to riskToMap(results.diabetes),
-            "hypertension" to riskToMap(results.hypertension),
-            "heartDisease" to riskToMap(results.heartDisease)
-        )
-        results.stroke?.let { predMap["stroke"] = riskToMap(it) }
-        results.kidneyDisease?.let { predMap["kidneyDisease"] = riskToMap(it) }
-        results.respiratory?.let { predMap["respiratory"] = riskToMap(it) }
-
-        return hashMapOf(
-            "id" to recordId,
-            "userId" to uid,
-            "userEmail" to email,
-            "createdAt" to nowIso,
-            "dateFormatted" to results.dateGenerated,
-            "assessmentData" to hashMapOf(
-                "age" to data.age,
-                "gender" to data.gender,
-                "height" to data.height,
-                "weight" to data.weight,
-                "bloodPressure" to data.bloodPressure,
-                "bloodSugar" to data.bloodSugar,
-                "heartRate" to data.heartRate,
-                "smokingStatus" to data.smokingStatus,
-                "exerciseFrequency" to data.exerciseFrequency,
-                "symptoms" to data.symptoms
-            ),
-            "predictionResults" to predMap
-        )
-    }
-
-    private fun persistSubcollections(
-        uid: String,
-        email: String,
-        recordId: String,
-        nowIso: String,
-        data: AssessmentData,
-        results: PredictionResults
-    ) {
-        val assessmentMap = buildAssessmentFirestorePayload(recordId, uid, email, nowIso, data, results)
-        val predDocMap = HashMap<String, Any>(assessmentMap["predictionResults"] as Map<String, Any>).apply {
+        return JSONObject().apply {
             put("id", recordId)
-            put("assessmentId", recordId)
-            put("userId", uid)
-            put("createdAt", nowIso)
+            put("user_id", uid)
+            put("age", data.age)
+            put("gender", data.gender)
+            put("height", data.height)
+            put("weight", data.weight)
+            put("blood_pressure", data.bloodPressure)
+            put("blood_sugar", data.bloodSugar)
+            put("heart_rate", data.heartRate)
+            put("smoking_status", data.smokingStatus)
+            put("exercise_frequency", data.exerciseFrequency)
+            put("symptoms", JSONArray(data.symptoms))
+            put("prediction", predObj)
+            put("date_generated", results.dateGenerated)
+            put("created_at", nowIso)
         }
-        val reportDocMap = hashMapOf<String, Any>(
-            "reportId" to recordId,
-            "assessmentId" to recordId,
-            "userId" to uid,
-            "createdAt" to nowIso,
-            "dateFormatted" to results.dateGenerated,
-            "diabetesRisk" to results.diabetes.riskPercentage,
-            "hypertensionRisk" to results.hypertension.riskPercentage,
-            "heartDiseaseRisk" to results.heartDisease.riskPercentage,
-            "platform" to "android"
-        )
-
-        firestore.collection("assessments").document(recordId).set(assessmentMap, SetOptions.merge())
-        firestore.collection("users").document(uid)
-            .collection("assessments").document(recordId).set(assessmentMap, SetOptions.merge())
-        firestore.collection("users").document(uid)
-            .collection("predictions").document(recordId).set(predDocMap, SetOptions.merge())
-        firestore.collection("users").document(uid)
-            .collection("reports").document(recordId).set(reportDocMap, SetOptions.merge())
     }
 
-    private fun processMergedCloudDocuments(uid: String, email: String) {
-        val mergedById = linkedMapOf<String, DocumentSnapshot>()
-        subDocsCache.forEach { (id, doc) -> mergedById[id] = doc }
-        rootDocsCache.forEach { (id, doc) -> if (!mergedById.containsKey(id)) mergedById[id] = doc }
-
-        val sortedDocs = mergedById.values.sortedByDescending { doc ->
-            doc.getString("createdAt") ?: ""
-        }
-
-        if (sortedDocs.isEmpty() && didAttemptLocalMigrationForUid != uid) {
+    private fun applySupabaseRows(uid: String, accessToken: String, rows: List<JSONObject>) {
+        if (rows.isEmpty() && didAttemptLocalMigrationForUid != uid) {
             didAttemptLocalMigrationForUid = uid
             val localAssess = db.getAssessmentData()
             val localPred = db.getPredictionResults()
@@ -189,53 +145,62 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }.format(Date())
-                persistSubcollections(uid, email, deterministicId, nowIso, localAssess, localPred)
+                viewModelScope.launch {
+                    SupabaseApi.upsertAssessment(
+                        accessToken,
+                        buildSupabaseRow(deterministicId, uid, nowIso, localAssess, localPred)
+                    )
+                }
             }
             return
         }
 
         val cloudHistory = mutableListOf<PredictionResults>()
         var latestAssessment: AssessmentData? = null
-        var latestPrediction: PredictionResults? = null
 
-        for (doc in sortedDocs) {
-            val predMap = doc.get("predictionResults") as? Map<*, *>
-            val assessMap = doc.get("assessmentData") as? Map<*, *>
-
-            if (predMap != null) {
-                val date = predMap["dateGenerated"] as? String ?: (doc.getString("dateFormatted") ?: "")
+        for (row in rows) {
+            val predObj = row.optJSONObject("prediction")
+            if (predObj != null) {
+                val date = predObj.optString("dateGenerated").ifBlank { row.optString("date_generated", "") }
                 val predResult = PredictionResults(
-                    diabetes = mapRisk(predMap["diabetes"] as? Map<*, *>, 73),
-                    hypertension = mapRisk(predMap["hypertension"] as? Map<*, *>, 74),
-                    heartDisease = mapRisk(predMap["heartDisease"] as? Map<*, *>, 69),
-                    stroke = (predMap["stroke"] as? Map<*, *>)?.let { mapRisk(it, 0) },
-                    kidneyDisease = (predMap["kidneyDisease"] as? Map<*, *>)?.let { mapRisk(it, 0) },
-                    respiratory = (predMap["respiratory"] as? Map<*, *>)?.let { mapRisk(it, 0) },
+                    diabetes = mapRisk(predObj.optJSONObject("diabetes"), 73),
+                    hypertension = mapRisk(predObj.optJSONObject("hypertension"), 74),
+                    heartDisease = mapRisk(predObj.optJSONObject("heartDisease"), 69),
+                    stroke = predObj.optJSONObject("stroke")?.let { mapRisk(it, 0) },
+                    kidneyDisease = predObj.optJSONObject("kidneyDisease")?.let { mapRisk(it, 0) },
+                    respiratory = predObj.optJSONObject("respiratory")?.let { mapRisk(it, 0) },
                     dateGenerated = date
                 )
                 cloudHistory.add(predResult)
             }
 
-            if (assessMap != null && latestAssessment == null) {
-                val rawSymptoms = assessMap["symptoms"] as? List<*>
-                val parsedSymptoms = rawSymptoms?.mapNotNull { it?.toString() } ?: emptyList()
+            if (latestAssessment == null) {
+                val symArr = row.optJSONArray("symptoms")
+                val parsedSymptoms = mutableListOf<String>()
+                if (symArr != null) {
+                    for (i in 0 until symArr.length()) {
+                        val s = symArr.optString(i, "")
+                        if (s.isNotBlank()) parsedSymptoms.add(s)
+                    }
+                }
                 latestAssessment = AssessmentData(
-                    age = assessMap["age"]?.toString() ?: "",
-                    gender = assessMap["gender"]?.toString() ?: "",
-                    height = assessMap["height"]?.toString() ?: "",
-                    weight = assessMap["weight"]?.toString() ?: "",
-                    bloodPressure = assessMap["bloodPressure"]?.toString() ?: "",
-                    bloodSugar = assessMap["bloodSugar"]?.toString() ?: "",
-                    heartRate = assessMap["heartRate"]?.toString() ?: "",
-                    smokingStatus = assessMap["smokingStatus"]?.toString() ?: "Never",
-                    exerciseFrequency = assessMap["exerciseFrequency"]?.toString() ?: "Weekly",
+                    age = row.optString("age", ""),
+                    gender = row.optString("gender", ""),
+                    height = row.optString("height", ""),
+                    weight = row.optString("weight", ""),
+                    bloodPressure = row.optString("blood_pressure", ""),
+                    bloodSugar = row.optString("blood_sugar", ""),
+                    heartRate = row.optString("heart_rate", ""),
+                    smokingStatus = row.optString("smoking_status", "Never").ifBlank { "Never" },
+                    exerciseFrequency = row.optString("exercise_frequency", "Weekly").ifBlank { "Weekly" },
                     symptoms = parsedSymptoms
                 )
+                lastSubmittedRecordId = row.optString("id", "").ifBlank { lastSubmittedRecordId }
             }
         }
 
         if (cloudHistory.isNotEmpty()) {
-            latestPrediction = cloudHistory.first()
+            val latestPrediction = cloudHistory.first()
             db.savePredictionHistory(cloudHistory)
             db.savePredictionResults(latestPrediction)
             _predictionHistory.value = cloudHistory
@@ -247,10 +212,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /**
-     * Load local cache immediately and attach real-time Cloud Firestore listeners
-     * so changes on Web <-> Android sync automatically.
-     */
     fun loadUserData() {
         val cachedAssessment = db.getAssessmentData()
         val cachedHistory = db.getPredictionHistory()
@@ -262,56 +223,45 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         _reminders.value = db.getReminders()
         _feedbacks.value = db.getFeedbacks()
 
-        userAssessmentsListener?.remove()
-        rootAssessmentsListener?.remove()
-        subDocsCache.clear()
-        rootDocsCache.clear()
+        var accessToken = db.getSupabaseAccessToken() ?: return
+        val uid = db.getSupabaseUid() ?: db.getLoggedInUserProfile()?.uid ?: return
+        val refreshToken = db.getSupabaseRefreshToken()
 
-        val currentUser = auth.currentUser ?: return
-        val uid = currentUser.uid
-        val email = (currentUser.email ?: "").trim().lowercase()
-
-        userAssessmentsListener = firestore.collection("users").document(uid)
-            .collection("assessments")
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    val msg = (error.message ?: "").lowercase()
-                    _cloudSyncStatus.value = if (msg.contains("not_found") || msg.contains("does not exist")) "db-not-created" else "offline"
-                    android.util.Log.w("MediTrustHealth", "Realtime subcollection sync notice: ${error.message}")
-                    return@addSnapshotListener
-                }
-                subDocsCache.clear()
-                snap?.documents?.forEach { d ->
-                    val id = d.getString("id") ?: d.id
-                    subDocsCache[id] = d
-                }
-                _cloudSyncStatus.value = "synced"
-                processMergedCloudDocuments(uid, email)
-            }
-
-        rootAssessmentsListener = firestore.collection("assessments")
-            .whereEqualTo("userId", uid)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    val msg = (error.message ?: "").lowercase()
-                    if (_cloudSyncStatus.value == "idle") {
-                        _cloudSyncStatus.value = if (msg.contains("not_found") || msg.contains("does not exist")) "db-not-created" else "offline"
+        _cloudSyncStatus.value = "syncing"
+        viewModelScope.launch {
+            var res = SupabaseApi.fetchAssessments(accessToken, uid)
+            if (res is SupabaseAssessmentsResult.Error && !refreshToken.isNullOrBlank()) {
+                when (val refreshed = SupabaseApi.refreshSession(refreshToken)) {
+                    is SupabaseAuthResult.Authenticated -> {
+                        accessToken = refreshed.session.accessToken
+                        db.saveSupabaseSession(
+                            refreshed.session.accessToken,
+                            refreshed.session.refreshToken,
+                            refreshed.session.profile.uid,
+                            refreshed.session.profile.email
+                        )
+                        res = SupabaseApi.fetchAssessments(accessToken, uid)
                     }
-                    return@addSnapshotListener
+                    else -> Unit
                 }
-                rootDocsCache.clear()
-                snap?.documents?.forEach { d ->
-                    val id = d.getString("id") ?: d.id
-                    rootDocsCache[id] = d
-                }
-                _cloudSyncStatus.value = "synced"
-                processMergedCloudDocuments(uid, email)
             }
+
+            when (res) {
+                is SupabaseAssessmentsResult.Success -> {
+                    _cloudSyncStatus.value = "synced"
+                    applySupabaseRows(uid, accessToken, res.rows)
+                }
+                is SupabaseAssessmentsResult.MissingSchema -> {
+                    _cloudSyncStatus.value = "db-not-created"
+                }
+                is SupabaseAssessmentsResult.Error -> {
+                    _cloudSyncStatus.value = "offline"
+                    android.util.Log.w("MediTrustHealth", "Supabase sync notice: ${res.message}")
+                }
+            }
+        }
     }
 
-    /**
-     * Submit Health Assessment, generate AI Predictions, and sync to Cloud Firestore
-     */
     fun submitAssessment(data: AssessmentData) {
         _isGeneratingPrediction.value = true
         viewModelScope.launch(Dispatchers.IO) {
@@ -342,52 +292,37 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            val currentUser = auth.currentUser
-            if (currentUser != null) {
-                try {
-                    val recordId = "assessment_${currentUser.uid}_${System.currentTimeMillis()}"
-                    val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                        timeZone = TimeZone.getTimeZone("UTC")
-                    }.format(Date())
-                    val email = (currentUser.email ?: "").trim().lowercase()
-                    persistSubcollections(currentUser.uid, email, recordId, nowIso, data, results)
-                } catch (e: Exception) {
-                    android.util.Log.w("MediTrustHealth", "Firestore assessment write notice: ${e.message}")
+            val accessToken = db.getSupabaseAccessToken()
+            val uid = db.getSupabaseUid() ?: db.getLoggedInUserProfile()?.uid
+            if (!accessToken.isNullOrBlank() && !uid.isNullOrBlank()) {
+                val recordId = "assessment_${uid}_${System.currentTimeMillis()}"
+                lastSubmittedRecordId = recordId
+                val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.format(Date())
+                val row = buildSupabaseRow(recordId, uid, nowIso, data, results)
+                val ok = SupabaseApi.upsertAssessment(accessToken, row)
+                if (ok) {
+                    _cloudSyncStatus.value = "synced"
                 }
             }
         }
     }
 
     fun recordReportExport(dateGenerated: String, filename: String = "MediTrust_AI_Report.pdf") {
-        val currentUser = auth.currentUser ?: return
-        val uid = currentUser.uid
+        val accessToken = db.getSupabaseAccessToken() ?: return
+        val recordId = lastSubmittedRecordId ?: return
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())
-        val reportId = "report_${uid}_${System.currentTimeMillis()}"
-        val payload = hashMapOf<String, Any>(
-            "reportId" to reportId,
-            "userId" to uid,
-            "filename" to filename,
-            "dateGenerated" to dateGenerated,
-            "exportedAt" to nowIso,
-            "platform" to "android"
-        )
-        try {
-            firestore.collection("users").document(uid)
-                .collection("reports").document(reportId).set(payload, SetOptions.merge())
-        } catch (_: Exception) {
+        viewModelScope.launch {
+            SupabaseApi.markReportExported(accessToken, recordId, nowIso)
         }
     }
 
     fun clearUserData() {
-        userAssessmentsListener?.remove()
-        rootAssessmentsListener?.remove()
-        userAssessmentsListener = null
-        rootAssessmentsListener = null
-        subDocsCache.clear()
-        rootDocsCache.clear()
         didAttemptLocalMigrationForUid = null
+        lastSubmittedRecordId = null
         _cloudSyncStatus.value = "idle"
         _assessmentData.value = null
         _predictionResults.value = null
@@ -395,12 +330,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         _notifications.value = emptyList()
         _reminders.value = emptyList()
         _feedbacks.value = emptyList()
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        userAssessmentsListener?.remove()
-        rootAssessmentsListener?.remove()
     }
 
     fun addNotification(title: String, message: String, type: String) {

@@ -83,20 +83,17 @@ export default function Register() {
       console.error(err);
       let userFriendlyMessage = 'An error occurred during registration.';
       const authErr = err as { code?: string; message?: string };
-      if (authErr && authErr.code) {
-        switch (authErr.code) {
-          case 'auth/email-already-in-use':
-            userFriendlyMessage = 'A user with this email address already exists. Please sign in.';
-            break;
-          case 'auth/invalid-email':
-            userFriendlyMessage = 'The email address format is invalid.';
-            break;
-          case 'auth/weak-password':
-            userFriendlyMessage = 'The password is too weak. Firebase requires at least 6 characters.';
-            break;
-          default:
-            userFriendlyMessage = authErr.message || userFriendlyMessage;
-        }
+      const rawMsg = (authErr?.message || '').toLowerCase();
+      if (authErr?.code === 'auth/email-confirmation-required') {
+        userFriendlyMessage = authErr.message || 'Account created! Please check your email to confirm your account before signing in.';
+      } else if (authErr?.code === 'auth/email-already-in-use' || rawMsg.includes('already registered')) {
+        userFriendlyMessage = 'A user with this email address already exists. Please sign in.';
+      } else if (authErr?.code === 'auth/invalid-email' || rawMsg.includes('invalid email')) {
+        userFriendlyMessage = 'The email address format is invalid.';
+      } else if (authErr?.code === 'auth/weak-password' || rawMsg.includes('password')) {
+        userFriendlyMessage = authErr.message || 'The password is too weak. Please choose a stronger password.';
+      } else if (authErr?.message) {
+        userFriendlyMessage = authErr.message;
       }
       setError(userFriendlyMessage);
     } finally {

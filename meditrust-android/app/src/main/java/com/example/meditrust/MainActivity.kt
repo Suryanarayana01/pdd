@@ -18,7 +18,6 @@ import com.example.meditrust.ui.screens.*
 import com.example.meditrust.ui.theme.MeditrustTheme
 import com.example.meditrust.viewmodel.AuthViewModel
 import com.example.meditrust.viewmodel.HealthViewModel
-import com.google.firebase.auth.FirebaseAuth
 
 class MainActivity : ComponentActivity() {
 
@@ -215,8 +214,7 @@ fun ProtectedRoute(
     content: @Composable () -> Unit
 ) {
     val loggedInUser by authViewModel.loggedInUser.collectAsState()
-    val firebaseUser = FirebaseAuth.getInstance().currentUser
-    val isAuth = firebaseUser != null || loggedInUser != null
+    val isAuth = loggedInUser != null || authViewModel.hasActiveSession()
 
     LaunchedEffect(isAuth) {
         if (!isAuth) {

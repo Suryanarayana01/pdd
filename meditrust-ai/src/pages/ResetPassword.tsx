@@ -1,13 +1,31 @@
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
-import { confirmPasswordReset } from 'firebase/auth';
-import { auth } from '../firebase';
+import { useState, useEffect } from 'react';
+import { supabase } from '../supabase';
 import { ShieldAlert, ArrowLeft, KeyRound, Eye, EyeOff } from 'lucide-react';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const oobCode = searchParams.get('oobCode');
+  const [hasRecoverySession, setHasRecoverySession] = useState(
+    () =>
+      Boolean(searchParams.get('code') || searchParams.get('token_hash')) ||
+      window.location.hash.includes('access_token') ||
+      window.location.hash.includes('type=recovery')
+  );
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) setHasRecoverySession(true);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' || session) {
+        setHasRecoverySession(true);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -21,7 +39,7 @@ export default function ResetPassword() {
     setError(null);
     setSuccessMessage(null);
 
-    if (!oobCode) {
+    if (!hasRecoverySession) {
       setError('Invalid or expired password reset link. Please request a new password reset link.');
       return;
     }
@@ -43,33 +61,18 @@ export default function ResetPassword() {
 
     setIsSubmitting(true);
     try {
-      await confirmPasswordReset(auth, oobCode, password);
+      const { error: updateErr } = await supabase.auth.updateUser({ password });
+      if (updateErr) throw updateErr;
       setSuccessMessage('Your password has been successfully updated! You can now log in with your new password.');
       setPassword('');
       setConfirmPassword('');
       setTimeout(() => {
         navigate('/login');
-      }, 5000);
+      }, 4000);
     } catch (err: unknown) {
-      console.error("Password reset confirmation error:", err);
-      let userFriendlyMessage = 'An error occurred while resetting your password.';
-      const authErr = err as { code?: string; message?: string };
-      if (authErr && authErr.code) {
-        switch (authErr.code) {
-          case 'auth/expired-action-code':
-            userFriendlyMessage = 'The password reset link has expired. Please request a new link.';
-            break;
-          case 'auth/invalid-action-code':
-            userFriendlyMessage = 'The password reset link is invalid. Please request a new link.';
-            break;
-          case 'auth/weak-password':
-            userFriendlyMessage = 'The password is too weak. Please choose a stronger password.';
-            break;
-          default:
-            userFriendlyMessage = authErr.message || userFriendlyMessage;
-        }
-      }
-      setError(userFriendlyMessage);
+      console.error('Password reset confirmation error:', err);
+      const authErr = err as { message?: string };
+      setError(authErr?.message || 'An error occurred while resetting your password.');
     } finally {
       setIsSubmitting(false);
     }
@@ -90,7 +93,7 @@ export default function ResetPassword() {
           </p>
         </div>
 
-        {!oobCode ? (
+        {!hasRecoverySession ? (
           <div className="bg-red-50 text-red-650 p-4 rounded-xl text-sm font-semibold border border-red-100 flex items-start space-x-2 leading-relaxed">
             <ShieldAlert size={20} className="shrink-0 text-red-550 mt-0.5" />
             <div>

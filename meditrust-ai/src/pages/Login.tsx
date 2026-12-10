@@ -48,26 +48,8 @@ export default function Login() {
       console.error(err);
       let userFriendlyMessage = 'An error occurred during sign in.';
       const authErr = err as { code?: string; message?: string };
-      if (authErr && authErr.code) {
-        if (authErr.code.includes('api-key-not-valid') || authErr.code.includes('invalid-api-key')) {
-          userFriendlyMessage = 'Firebase Web API key is not configured for this deployment. Add VITE_FIREBASE_* variables in GitHub Actions settings, or use sandbox login (patient.sandbox@meditrust.ai / sandbox123).';
-        } else {
-          switch (authErr.code) {
-            case 'auth/invalid-email':
-              userFriendlyMessage = 'The email address is badly formatted.';
-              break;
-            case 'auth/user-not-found':
-            case 'auth/wrong-password':
-            case 'auth/invalid-credential':
-              userFriendlyMessage = 'Incorrect email or password.';
-              break;
-            case 'auth/too-many-requests':
-              userFriendlyMessage = 'Too many unsuccessful attempts. Please try again later or reset your password.';
-              break;
-            default:
-              userFriendlyMessage = authErr.message || userFriendlyMessage;
-          }
-        }
+      if (authErr?.message) {
+        userFriendlyMessage = authErr.message;
       }
       setError(userFriendlyMessage);
     } finally {

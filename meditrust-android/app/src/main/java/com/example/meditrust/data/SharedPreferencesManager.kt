@@ -19,6 +19,9 @@ class SharedPreferencesManager(context: Context) {
         private const val KEY_CURRENT_USER_EMAIL = "medi_current_user_email"
         private const val KEY_CURRENT_USER_ROLE = "medi_current_user_role"
         private const val KEY_CURRENT_USER_PROFILE = "medi_current_user_profile"
+        private const val KEY_SB_ACCESS_TOKEN = "medi_sb_access_token"
+        private const val KEY_SB_REFRESH_TOKEN = "medi_sb_refresh_token"
+        private const val KEY_SB_UID = "medi_sb_uid"
         private const val PREFIX_ASSESSMENT = "assessment_"
         private const val PREFIX_PREDICTION = "prediction_"
         private const val PREFIX_HISTORY = "history_"
@@ -254,11 +257,29 @@ class SharedPreferencesManager(context: Context) {
         }
     }
 
+    fun saveSupabaseSession(accessToken: String, refreshToken: String, uid: String, email: String) {
+        prefs.edit()
+            .putString(KEY_SB_ACCESS_TOKEN, accessToken)
+            .putString(KEY_SB_REFRESH_TOKEN, refreshToken)
+            .putString(KEY_SB_UID, uid)
+            .putString(KEY_CURRENT_USER_EMAIL, email.trim().lowercase())
+            .apply()
+    }
+
+    fun getSupabaseAccessToken(): String? = prefs.getString(KEY_SB_ACCESS_TOKEN, null)
+
+    fun getSupabaseRefreshToken(): String? = prefs.getString(KEY_SB_REFRESH_TOKEN, null)
+
+    fun getSupabaseUid(): String? = prefs.getString(KEY_SB_UID, null)
+
     fun clearSession() {
         prefs.edit()
             .remove(KEY_CURRENT_USER_EMAIL)
             .remove(KEY_CURRENT_USER_ROLE)
             .remove(KEY_CURRENT_USER_PROFILE)
+            .remove(KEY_SB_ACCESS_TOKEN)
+            .remove(KEY_SB_REFRESH_TOKEN)
+            .remove(KEY_SB_UID)
             .apply()
     }
 }

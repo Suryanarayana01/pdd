@@ -35,24 +35,9 @@ export default function ForgotPassword() {
     } catch (err: unknown) {
       console.error("Password reset error:", err);
       let userFriendlyMessage = 'An error occurred while requesting password reset.';
-      const authErr = err as { code?: string; message?: string };
-      if (authErr && authErr.code) {
-        switch (authErr.code) {
-          case 'auth/invalid-email':
-            userFriendlyMessage = 'The email address is badly formatted.';
-            break;
-          case 'auth/user-not-found':
-            userFriendlyMessage = 'No account found with this email address. Please register first.';
-            break;
-          case 'auth/too-many-requests':
-            userFriendlyMessage = 'Too many requests. Please wait a few moments before trying again.';
-            break;
-          case 'auth/network-request-failed':
-            userFriendlyMessage = 'Network error. Please check your internet connection.';
-            break;
-          default:
-            userFriendlyMessage = authErr.message || userFriendlyMessage;
-        }
+      const authErr = err as { message?: string };
+      if (authErr?.message) {
+        userFriendlyMessage = authErr.message;
       }
       setError(userFriendlyMessage);
     } finally {

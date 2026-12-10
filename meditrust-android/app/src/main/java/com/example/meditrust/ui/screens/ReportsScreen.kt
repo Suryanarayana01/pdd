@@ -500,7 +500,7 @@ private fun wrapPdfText(text: String, paint: android.graphics.Paint, maxWidth: F
     return lines
 }
 
-private fun buildPdfDocument(report: PredictionResults, assessment: AssessmentData?): android.graphics.pdf.PdfDocument {
+private fun buildPdfDocument(context: Context, report: PredictionResults, assessment: AssessmentData?): android.graphics.pdf.PdfDocument {
     val pdfDocument = android.graphics.pdf.PdfDocument()
     var pageNumber = 1
     var page = pdfDocument.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
@@ -532,9 +532,10 @@ private fun buildPdfDocument(report: PredictionResults, assessment: AssessmentDa
         }
     }
 
-    val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-    val patientName = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Verified Patient"
-    val patientEmail = currentUser?.email?.takeIf { it.isNotBlank() } ?: "patient@meditrust.ai"
+    val prefs = com.example.meditrust.data.SharedPreferencesManager(context)
+    val currentUser = prefs.getLoggedInUserProfile()
+    val patientName = currentUser?.name?.takeIf { it.isNotBlank() } ?: "Verified Patient"
+    val patientEmail = currentUser?.email?.takeIf { it.isNotBlank() } ?: (prefs.getLoggedInUserEmail() ?: "patient@meditrust.ai")
 
     // Title & Header
     drawWrapped("MediTrust AI - Explainable Predictive Health Report", 18f, "#0F172A", bold = true, lineHeight = 20f)
@@ -638,7 +639,7 @@ private fun buildPdfDocument(report: PredictionResults, assessment: AssessmentDa
 fun exportPdfToDownloads(context: Context, report: PredictionResults, assessment: AssessmentData?): PdfExportResult? {
     val fileName = "MediTrust_AI_Report.pdf"
     val pdfDocument = try {
-        buildPdfDocument(report, assessment)
+        buildPdfDocument(context, report, assessment)
     } catch (e: Exception) {
         android.util.Log.e("MediTrustPDF", "PDF_BUILD_FAILED", e)
         return null
