@@ -152,6 +152,38 @@ async function runTests() {
         await driver.wait(until.urlContains("/prediction"), 10000);
         console.log(`SUCCESS: Assessment saved and redirected to /prediction! Current URL is: ${await driver.getCurrentUrl()}`);
 
+        // Test 6: Web AI Bot (Floating Bot + /ai-assistant full page)
+        console.log("\n[Test 6] Testing MediTrust AI Bot...");
+        const floatingBotBtn = await driver.wait(
+            until.elementLocated(By.css("button[aria-label='Open MediTrust AI Bot']")),
+            5000
+        );
+        await floatingBotBtn.click();
+        await driver.wait(
+            until.elementLocated(By.xpath("//p[contains(text(), 'MediTrust AI Bot')]")),
+            5000
+        );
+        console.log("SUCCESS: Floating AI Bot drawer opened on /prediction.");
+
+        const aiNavLink = await driver.findElement(By.xpath("//nav//a[contains(@href, '/ai-assistant')]"));
+        await aiNavLink.click();
+        await driver.wait(until.urlContains("/ai-assistant"), 8000);
+        const botInput = await driver.wait(
+            until.elementLocated(By.css("input[aria-label='Ask MediTrust AI Bot']")),
+            5000
+        );
+        await botInput.sendKeys("Explain my overall prediction results", Key.RETURN);
+        await driver.wait(
+            until.elementLocated(By.xpath("//p[contains(., 'Overall Health Summary')]")),
+            5000
+        );
+        await botInput.sendKeys("I have chest pain", Key.RETURN);
+        await driver.wait(
+            until.elementLocated(By.xpath("//div[contains(., 'Emergency Warning')]")),
+            5000
+        );
+        console.log("SUCCESS: AI Bot answered personal prediction query and triggered emergency alert.");
+
         console.log("\n=========================================");
         console.log("All E2E Selenium Tests Completed Successfully.");
         console.log("=========================================");

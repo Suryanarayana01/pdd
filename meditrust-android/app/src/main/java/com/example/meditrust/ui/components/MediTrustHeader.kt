@@ -26,6 +26,7 @@ import com.example.meditrust.viewmodel.HealthViewModel
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.SmartToy
 import com.example.meditrust.ui.theme.RoseAlert
 
 @Composable
@@ -137,6 +138,20 @@ fun MediTrustHeader(
             }
         },
         actions = {
+            IconButton(
+                onClick = {
+                    navController.navigate(Screen.AIHealthAssistant.route) {
+                        launchSingleTop = true
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SmartToy,
+                    contentDescription = "AI Bot",
+                    tint = MedicalTeal
+                )
+            }
+
             IconButton(
                 onClick = { navController.navigate(Screen.Notifications.route) }
             ) {

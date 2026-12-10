@@ -47,6 +47,7 @@ export default function Navbar() {
                 <Link to="/prediction" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">AI Prediction</Link>
                 <Link to="/explain-ai" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Explainable AI</Link>
                 <Link to="/reports" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Reports</Link>
+                <Link to="/ai-assistant" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">AI Bot</Link>
                 <Link to="/settings" className="text-slate-600 hover:text-teal-600 font-medium transition-colors">Settings</Link>
               </>
             ) : (
@@ -148,6 +149,7 @@ export default function Navbar() {
                 <Link to="/prediction" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">AI Prediction</Link>
                 <Link to="/explain-ai" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Explainable AI</Link>
                 <Link to="/reports" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Reports</Link>
+                <Link to="/ai-assistant" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">AI Bot</Link>
                 <Link to="/settings" onClick={() => setIsOpen(false)} className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-teal-600 hover:bg-slate-50">Settings</Link>
               </>
             ) : (

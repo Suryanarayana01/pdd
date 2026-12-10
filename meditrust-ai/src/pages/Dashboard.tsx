@@ -9,7 +9,8 @@ import {
   LogOut,
   Info,
   CheckCircle2,
-  FileDown
+  FileDown,
+  Bot,
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useHealthContext } from '../context/HealthContext';
@@ -112,6 +113,12 @@ export default function Dashboard() {
             className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3.5 py-2 rounded-xl text-sm font-semibold transition-all"
           >
             <FileDown size={16} className="text-slate-600" /> Reports
+          </Link>
+          <Link 
+            to="/ai-assistant" 
+            className="inline-flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-3.5 py-2 rounded-xl text-sm font-semibold transition-all"
+          >
+            <Bot size={16} className="text-teal-600" /> AI Bot
           </Link>
           <button 
             onClick={handleLogout}

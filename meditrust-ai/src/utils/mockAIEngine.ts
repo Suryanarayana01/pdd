@@ -25,7 +25,7 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
   const sysBPWeight = sysBP > 140 ? 25 : (sysBP > 130 ? 15 : 0);
   const sugarWeight = bloodSugar > 125 ? 30 : (bloodSugar > 100 ? 15 : 0);
   // Smoking weight calculation
-  let smokingWeight = -5;
+  let smokingWeight: number;
   if (data.smokingStatus === 'Current') {
     smokingWeight = 20;
   } else if (data.smokingStatus === 'Former') {
@@ -35,7 +35,7 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
   }
 
   // Exercise frequency weight calculation
-  let exerciseWeight = 0;
+  let exerciseWeight: number;
   if (data.exerciseFrequency === 'Never') {
     exerciseWeight = 15;
   } else if (data.exerciseFrequency === 'Rarely') {

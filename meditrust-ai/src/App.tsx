@@ -13,6 +13,7 @@ import HealthAssessment from './pages/HealthAssessment';
 import AIPrediction from './pages/AIPrediction';
 import ExplainableAI from './pages/ExplainableAI';
 import Reports from './pages/Reports';
+import AIAssistant from './pages/AIAssistant';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
 
@@ -44,6 +45,7 @@ function App() {
                 <Route path="/explain-ai" element={<ExplainableAI />} />
                 <Route path="/explainable-ai" element={<ExplainableAI />} />
                 <Route path="/reports" element={<Reports />} />
+                <Route path="/ai-assistant" element={<AIAssistant />} />
                 <Route path="/profile" element={<Profile />} />
                 <Route path="/settings" element={<Settings />} />
               </Route>

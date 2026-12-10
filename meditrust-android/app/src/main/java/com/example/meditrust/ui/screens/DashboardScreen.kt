@@ -81,6 +81,26 @@ fun DashboardScreen(
         bottomBar = {
             BottomNavigation(navController = navController, activeRoute = Screen.Dashboard.route)
         },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { navController.navigate(Screen.AIHealthAssistant.route) },
+                containerColor = MedicalTeal,
+                contentColor = Color.White,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.SmartToy,
+                        contentDescription = "AI Bot"
+                    )
+                },
+                text = {
+                    Text(
+                        text = "AI Bot",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+            )
+        },
         containerColor = BackgroundLight
     ) { innerPadding ->
         Column(
