@@ -26,6 +26,8 @@ export default function Dashboard() {
     predictionHistory,
     assessmentRecords,
     activeRecord,
+    cloudSyncStatus,
+    refreshCloudData,
     selectAssessmentRecord
   } = useHealthContext();
   const { user, logout } = useAuth();
@@ -131,6 +133,29 @@ export default function Dashboard() {
           </button>
         </div>
       </div>
+
+      {cloudSyncStatus === 'db-not-created' && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert size={18} className="text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-amber-900">
+                Cloud Firestore Database Not Created Yet (<code className="font-mono">meditrust-ai</code>)
+              </p>
+              <p className="text-amber-800 mt-0.5 leading-relaxed">
+                Your assessments are currently saved only in this browser. To sync your records across browsers and the Android mobile app when logging in with the same account, create the <code className="font-mono">(default)</code> Firestore database in Firebase Console and publish <code className="font-mono">firestore.rules</code>.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshCloudData()}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 transition-colors cursor-pointer"
+          >
+            Retry Sync
+          </button>
+        </div>
+      )}
 
       {/* 2. Interactive Vital Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">

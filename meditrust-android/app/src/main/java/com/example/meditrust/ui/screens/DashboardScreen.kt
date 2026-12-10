@@ -46,6 +46,7 @@ fun DashboardScreen(
     val assessmentData = healthViewModel.assessmentData.collectAsState().value
     val predictionResults = healthViewModel.predictionResults.collectAsState().value
     val predictionHistory = healthViewModel.predictionHistory.collectAsState().value
+    val cloudSyncStatus = healthViewModel.cloudSyncStatus.collectAsState().value
 
     // Calculate metrics across all evaluated conditions
     val allEntries = if (predictionResults != null) {
@@ -203,6 +204,35 @@ fun DashboardScreen(
             }
 
             // Check if user needs to complete assessment
+            if (cloudSyncStatus == "db-not-created") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = AmberAlertBg),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "Cloud Sync Waiting on Firestore Setup",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy
+                        )
+                        Text(
+                            text = "Firestore (default) database does not exist on project meditrust-ai yet. Create it in Firebase Console to sync data across Web & Mobile.",
+                            fontSize = 11.sp,
+                            color = SlateDark,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                        )
+                        TextButton(
+                            onClick = { healthViewModel.loadUserData() },
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                        ) {
+                            Text("Retry Cloud Sync", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MedicalTealDark)
+                        }
+                    }
+                }
+            }
+
             if (assessmentData == null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MedicalTealLight),

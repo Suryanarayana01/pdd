@@ -341,24 +341,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const registerPatient = async (data: PatientRegistrationData): Promise<boolean> => {
     if (!data.name || !data.email || !data.password) return false;
 
-    let uid = 'user_' + Date.now();
-
-    // 1. Create Firebase Auth Account
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, data.email.trim(), data.password);
-      uid = userCredential.user.uid;
-      saveMeditrustSession({ uid, email: data.email, role: 'user' });
-      void updateProfile(userCredential.user, {
-        displayName: data.name,
-        photoURL: JSON.stringify({ mobile: data.phone || '', age: data.age, gender: data.gender, bloodGroup: data.bloodGroup })
-      }).catch(() => {});
-    } catch (authErr: unknown) {
-      const fbErr = authErr as { code?: string };
-      if (fbErr.code === 'auth/email-already-in-use') {
-        throw authErr;
-      }
-      console.warn('[MediTrust AI] Auth account note:', authErr);
-    }
+    // 1. Create real Firebase Auth Account so UID is shared across Web & Android
+    const userCredential = await createUserWithEmailAndPassword(auth, data.email.trim(), data.password);
+    const uid = userCredential.user.uid;
+    saveMeditrustSession({ uid, email: data.email, role: 'user' });
+    void updateProfile(userCredential.user, {
+      displayName: data.name,
+      photoURL: JSON.stringify({ mobile: data.phone || '', age: data.age, gender: data.gender, bloodGroup: data.bloodGroup })
+    }).catch(() => {});
 
     const now = new Date().toISOString();
     const profile: UserProfile = {
