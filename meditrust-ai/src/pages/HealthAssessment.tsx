@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check, CheckCircle2 } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import type { AssessmentData, PredictionResults } from '../context/HealthContext';
-import { generatePrediction } from '../utils/mockAIEngine';
+import { generatePrediction, withExtendedPredictions } from '../utils/mockAIEngine';
 
 const defaultData: AssessmentData = {
   age: '',
@@ -306,7 +306,7 @@ export default function HealthAssessment() {
           throw new Error('API server returned an error');
         }
 
-        results = await response.json();
+        results = withExtendedPredictions(await response.json(), formData);
       } catch {
         results = generatePrediction(formData);
       } finally {

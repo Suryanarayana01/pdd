@@ -1,7 +1,8 @@
-import { FileDown, Calendar, AlertCircle, CheckCircle, XCircle, ArrowLeft, Activity, Droplet, Heart, User } from 'lucide-react';
+import { FileDown, Calendar, AlertCircle, CheckCircle, XCircle, ArrowLeft, Activity, Droplet, Heart, Brain, ShieldCheck, Wind, User } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
 import type { AssessmentData, PredictionResults } from '../context/HealthContext';
+import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { useState, useRef } from 'react';
@@ -240,42 +241,34 @@ export default function Reports() {
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
                 AI Predictive Risk Summary
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl border border-teal-100 bg-teal-50/40 text-center">
-                  <div className="flex items-center justify-center gap-1.5 text-teal-800 mb-1">
-                    <Droplet size={14} />
-                    <span className="font-bold text-xs">Diabetes Risk</span>
-                  </div>
-                  <p className="text-2xl font-black text-slate-900">{selectedReport.predictionResults.diabetes.riskPercentage}%</p>
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white text-teal-800 border border-teal-200">
-                    {selectedReport.predictionResults.diabetes.riskLevel} Risk
-                  </span>
-                  <p className="text-[11px] text-slate-500 mt-1 font-medium">Confidence: {selectedReport.predictionResults.diabetes.confidenceScore}%</p>
-                </div>
-
-                <div className="p-4 rounded-xl border border-amber-100 bg-amber-50/40 text-center">
-                  <div className="flex items-center justify-center gap-1.5 text-amber-800 mb-1">
-                    <Activity size={14} />
-                    <span className="font-bold text-xs">Hypertension Risk</span>
-                  </div>
-                  <p className="text-2xl font-black text-slate-900">{selectedReport.predictionResults.hypertension.riskPercentage}%</p>
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white text-amber-800 border border-amber-200">
-                    {selectedReport.predictionResults.hypertension.riskLevel} Risk
-                  </span>
-                  <p className="text-[11px] text-slate-500 mt-1 font-medium">Confidence: {selectedReport.predictionResults.hypertension.confidenceScore}%</p>
-                </div>
-
-                <div className="p-4 rounded-xl border border-rose-100 bg-rose-50/40 text-center">
-                  <div className="flex items-center justify-center gap-1.5 text-rose-800 mb-1">
-                    <Heart size={14} />
-                    <span className="font-bold text-xs">Heart Disease Risk</span>
-                  </div>
-                  <p className="text-2xl font-black text-slate-900">{selectedReport.predictionResults.heartDisease.riskPercentage}%</p>
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white text-rose-800 border border-rose-200">
-                    {selectedReport.predictionResults.heartDisease.riskLevel} Risk
-                  </span>
-                  <p className="text-[11px] text-slate-500 mt-1 font-medium">Confidence: {selectedReport.predictionResults.heartDisease.confidenceScore}%</p>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {getAllDiseaseEntries(selectedReport.predictionResults, selectedReport.assessmentData).map((entry) => {
+                  const toneStyles: Record<DiseaseKey, { card: string; title: string; badge: string; Icon: typeof Droplet }> = {
+                    diabetes: { card: 'border-teal-100 bg-teal-50/40', title: 'text-teal-800', badge: 'text-teal-800 border-teal-200', Icon: Droplet },
+                    hypertension: { card: 'border-amber-100 bg-amber-50/40', title: 'text-amber-800', badge: 'text-amber-800 border-amber-200', Icon: Activity },
+                    heartDisease: { card: 'border-rose-100 bg-rose-50/40', title: 'text-rose-800', badge: 'text-rose-800 border-rose-200', Icon: Heart },
+                    stroke: { card: 'border-indigo-100 bg-indigo-50/40', title: 'text-indigo-800', badge: 'text-indigo-800 border-indigo-200', Icon: Brain },
+                    kidneyDisease: { card: 'border-emerald-100 bg-emerald-50/40', title: 'text-emerald-800', badge: 'text-emerald-800 border-emerald-200', Icon: ShieldCheck },
+                    respiratory: { card: 'border-sky-100 bg-sky-50/40', title: 'text-sky-800', badge: 'text-sky-800 border-sky-200', Icon: Wind },
+                  };
+                  const style = toneStyles[entry.key];
+                  const Icon = style.Icon;
+                  return (
+                    <div key={entry.key} className={`p-4 rounded-xl border text-center ${style.card}`}>
+                      <div className={`flex items-center justify-center gap-1.5 mb-1 ${style.title}`}>
+                        <Icon size={14} />
+                        <span className="font-bold text-xs">{entry.title}</span>
+                      </div>
+                      <p className="text-2xl font-black text-slate-900">{entry.prediction.riskPercentage}%</p>
+                      <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white border ${style.badge}`}>
+                        {entry.prediction.riskLevel} Risk
+                      </span>
+                      <p className="text-[11px] text-slate-500 mt-1 font-medium">
+                        {entry.prediction.confidenceScore > 0 ? `Confidence: ${entry.prediction.confidenceScore}%` : 'Clinical Guideline Estimate'}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -285,44 +278,20 @@ export default function Reports() {
                 Influential Factors & Practical Health Guidelines
               </h3>
               <div className="space-y-3">
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                  <div className="flex items-center justify-between mb-1">
-                    <p className="font-bold text-slate-800">Metabolic & Diabetes Analysis</p>
-                    <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">
-                      {selectedReport.predictionResults.diabetes.confidenceScore}% Confidence
-                    </span>
+                {getAllDiseaseEntries(selectedReport.predictionResults, selectedReport.assessmentData).map((entry) => (
+                  <div key={entry.key} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                    <div className="flex items-center justify-between mb-1">
+                      <p className="font-bold text-slate-800">{entry.title} Analysis</p>
+                      <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">
+                        {entry.prediction.confidenceScore > 0 ? `${entry.prediction.confidenceScore}% Confidence` : 'Guideline Estimate'}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 mb-2">{entry.prediction.primaryInsight}</p>
+                    <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-teal-900">
+                      <strong>Guideline Recommendation:</strong> {entry.prediction.recommendation || 'Maintain healthy lifestyle habits and monitor your vitals regularly.'}
+                    </div>
                   </div>
-                  <p className="text-slate-600 mb-2">{selectedReport.predictionResults.diabetes.primaryInsight}</p>
-                  <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-teal-900">
-                    <strong>Guideline Recommendation:</strong> {selectedReport.predictionResults.diabetes.recommendation || 'Maintain a balanced diet, monitor glucose levels, and engage in daily physical activity.'}
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                  <div className="flex items-center justify-between mb-1">
-                    <p className="font-bold text-slate-800">Arterial & Hypertension Analysis</p>
-                    <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">
-                      {selectedReport.predictionResults.hypertension.confidenceScore}% Confidence
-                    </span>
-                  </div>
-                  <p className="text-slate-600 mb-2">{selectedReport.predictionResults.hypertension.primaryInsight}</p>
-                  <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-teal-900">
-                    <strong>Guideline Recommendation:</strong> {selectedReport.predictionResults.hypertension.recommendation || 'Reduce dietary sodium, track blood pressure weekly, and manage stress.'}
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                  <div className="flex items-center justify-between mb-1">
-                    <p className="font-bold text-slate-800">Cardiovascular & Heart Analysis</p>
-                    <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">
-                      {selectedReport.predictionResults.heartDisease.confidenceScore}% Confidence
-                    </span>
-                  </div>
-                  <p className="text-slate-600 mb-2">{selectedReport.predictionResults.heartDisease.primaryInsight}</p>
-                  <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-teal-900">
-                    <strong>Guideline Recommendation:</strong> {selectedReport.predictionResults.heartDisease.recommendation || 'Schedule regular cardiac checkups, avoid nicotine exposure, and maintain a heart-healthy diet.'}
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
 
@@ -506,31 +475,19 @@ export default function Reports() {
               <h2 style={{ fontSize: '14px', fontWeight: 'bold', padding: '8px 12px', margin: '0 0 12px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '6px' }}>
                 AI Risk Assessment Predictions & Model Confidence
               </h2>
-              <div style={{ display: 'flex', gap: '14px' }}>
-                <div style={{ flex: 1, padding: '14px', border: '1px solid #e2e8f0', borderRadius: '8px', textAlign: 'center', backgroundColor: '#f8fafc' }}>
-                  <h3 style={{ fontSize: '12px', fontWeight: 'bold', margin: '0 0 4px 0', color: '#0d9488' }}>Diabetes Risk</h3>
-                  <p style={{ fontSize: '28px', fontWeight: 'bold', margin: '0 0 2px 0', color: '#0f172a' }}>{activeReportData.predictionResults.diabetes.riskPercentage}%</p>
-                  <p style={{ fontSize: '11px', fontWeight: 'bold', margin: '0 0 4px 0', color: activeReportData.predictionResults.diabetes.riskLevel === 'High' ? '#dc2626' : (activeReportData.predictionResults.diabetes.riskLevel === 'Medium' ? '#d97706' : '#16a34a') }}>
-                    {activeReportData.predictionResults.diabetes.riskLevel} Risk Category
-                  </p>
-                  <p style={{ fontSize: '10px', color: '#64748b', margin: '0' }}>Model Confidence: {activeReportData.predictionResults.diabetes.confidenceScore}%</p>
-                </div>
-                <div style={{ flex: 1, padding: '14px', border: '1px solid #e2e8f0', borderRadius: '8px', textAlign: 'center', backgroundColor: '#f8fafc' }}>
-                  <h3 style={{ fontSize: '12px', fontWeight: 'bold', margin: '0 0 4px 0', color: '#d97706' }}>Hypertension Risk</h3>
-                  <p style={{ fontSize: '28px', fontWeight: 'bold', margin: '0 0 2px 0', color: '#0f172a' }}>{activeReportData.predictionResults.hypertension.riskPercentage}%</p>
-                  <p style={{ fontSize: '11px', fontWeight: 'bold', margin: '0 0 4px 0', color: activeReportData.predictionResults.hypertension.riskLevel === 'High' ? '#dc2626' : (activeReportData.predictionResults.hypertension.riskLevel === 'Medium' ? '#d97706' : '#16a34a') }}>
-                    {activeReportData.predictionResults.hypertension.riskLevel} Risk Category
-                  </p>
-                  <p style={{ fontSize: '10px', color: '#64748b', margin: '0' }}>Model Confidence: {activeReportData.predictionResults.hypertension.confidenceScore}%</p>
-                </div>
-                <div style={{ flex: 1, padding: '14px', border: '1px solid #e2e8f0', borderRadius: '8px', textAlign: 'center', backgroundColor: '#f8fafc' }}>
-                  <h3 style={{ fontSize: '12px', fontWeight: 'bold', margin: '0 0 4px 0', color: '#dc2626' }}>Heart Disease Risk</h3>
-                  <p style={{ fontSize: '28px', fontWeight: 'bold', margin: '0 0 2px 0', color: '#0f172a' }}>{activeReportData.predictionResults.heartDisease.riskPercentage}%</p>
-                  <p style={{ fontSize: '11px', fontWeight: 'bold', margin: '0 0 4px 0', color: activeReportData.predictionResults.heartDisease.riskLevel === 'High' ? '#dc2626' : (activeReportData.predictionResults.heartDisease.riskLevel === 'Medium' ? '#d97706' : '#16a34a') }}>
-                    {activeReportData.predictionResults.heartDisease.riskLevel} Risk Category
-                  </p>
-                  <p style={{ fontSize: '10px', color: '#64748b', margin: '0' }}>Model Confidence: {activeReportData.predictionResults.heartDisease.confidenceScore}%</p>
-                </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
+                {getAllDiseaseEntries(activeReportData.predictionResults, activeReportData.assessmentData).map((entry) => (
+                  <div key={entry.key} style={{ padding: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                    <h3 style={{ fontSize: '11.5px', fontWeight: 'bold', margin: '0 0 4px 0', color: '#0f172a' }}>{entry.title}</h3>
+                    <p style={{ fontSize: '24px', fontWeight: 'bold', margin: '0 0 2px 0', color: '#0f172a' }}>{entry.prediction.riskPercentage}%</p>
+                    <p style={{ fontSize: '10.5px', fontWeight: 'bold', margin: '0 0 4px 0', color: entry.prediction.riskLevel === 'High' ? '#dc2626' : (entry.prediction.riskLevel === 'Medium' ? '#d97706' : '#16a34a') }}>
+                      {entry.prediction.riskLevel} Risk Category
+                    </p>
+                    <p style={{ fontSize: '9.5px', color: '#64748b', margin: '0' }}>
+                      {entry.prediction.confidenceScore > 0 ? `Model Confidence: ${entry.prediction.confidenceScore}%` : 'Clinical Guideline Estimate'}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -539,54 +496,22 @@ export default function Reports() {
               <h2 style={{ fontSize: '14px', fontWeight: 'bold', padding: '8px 12px', margin: '0 0 10px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '6px' }}>
                 Explainable AI Contributing Factors & Clinical Guidelines
               </h2>
-              
-              {/* Diabetes */}
-              <div style={{ marginBottom: '10px', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
-                  <strong style={{ fontSize: '12px', color: '#0f766e' }}>1. Diabetes Analysis & Factors:</strong>
-                  <span style={{ fontSize: '11px', color: '#64748b' }}>Score: {activeReportData.predictionResults.diabetes.riskPercentage}%</span>
+              {getAllDiseaseEntries(activeReportData.predictionResults, activeReportData.assessmentData).map((entry, idx) => (
+                <div key={entry.key} style={{ marginBottom: '8px', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
+                    <strong style={{ fontSize: '11.5px', color: '#0f766e' }}>{idx + 1}. {entry.shortTitle} Analysis & Factors:</strong>
+                    <span style={{ fontSize: '10.5px', color: '#64748b' }}>Score: {entry.prediction.riskPercentage}%</span>
+                  </div>
+                  <p style={{ fontSize: '10.5px', margin: '0 0 4px 0', color: '#334155' }}>{entry.prediction.primaryInsight}</p>
+                  <div style={{ fontSize: '9.5px', color: '#475569', marginBottom: '4px' }}>
+                    <strong>Key Factors: </strong>
+                    {entry.prediction.contributingFactors.map(f => `${f.name} (${f.weight > 0 ? '+' : ''}${f.weight} pts)`).join('  |  ')}
+                  </div>
+                  <div style={{ padding: '5px 8px', backgroundColor: '#f0fdfa', borderRadius: '4px', fontSize: '10px', color: '#134e4a' }}>
+                    <strong>Recommendation:</strong> {entry.prediction.recommendation || 'Maintain regular checkups and balanced daily habits.'}
+                  </div>
                 </div>
-                <p style={{ fontSize: '11px', margin: '0 0 4px 0', color: '#334155' }}>{activeReportData.predictionResults.diabetes.primaryInsight}</p>
-                <div style={{ fontSize: '10px', color: '#475569', marginBottom: '4px' }}>
-                  <strong>Key Factors: </strong>
-                  {activeReportData.predictionResults.diabetes.contributingFactors.map(f => `${f.name} (${f.weight > 0 ? '+' : ''}${f.weight} pts)`).join('  |  ')}
-                </div>
-                <div style={{ padding: '6px 8px', backgroundColor: '#f0fdfa', borderRadius: '4px', fontSize: '10.5px', color: '#134e4a' }}>
-                  <strong>Recommendation:</strong> {activeReportData.predictionResults.diabetes.recommendation || 'Monitor fasting blood sugar weekly, limit refined sugars, and target 30 minutes of daily aerobic exercise.'}
-                </div>
-              </div>
-
-              {/* Hypertension */}
-              <div style={{ marginBottom: '10px', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
-                  <strong style={{ fontSize: '12px', color: '#b45309' }}>2. Hypertension Analysis & Factors:</strong>
-                  <span style={{ fontSize: '11px', color: '#64748b' }}>Score: {activeReportData.predictionResults.hypertension.riskPercentage}%</span>
-                </div>
-                <p style={{ fontSize: '11px', margin: '0 0 4px 0', color: '#334155' }}>{activeReportData.predictionResults.hypertension.primaryInsight}</p>
-                <div style={{ fontSize: '10px', color: '#475569', marginBottom: '4px' }}>
-                  <strong>Key Factors: </strong>
-                  {activeReportData.predictionResults.hypertension.contributingFactors.map(f => `${f.name} (${f.weight > 0 ? '+' : ''}${f.weight} pts)`).join('  |  ')}
-                </div>
-                <div style={{ padding: '6px 8px', backgroundColor: '#fffbeb', borderRadius: '4px', fontSize: '10.5px', color: '#92400e' }}>
-                  <strong>Recommendation:</strong> {activeReportData.predictionResults.hypertension.recommendation || 'Reduce dietary sodium (<2,000 mg/day), monitor blood pressure twice weekly, and practice stress-reduction routines.'}
-                </div>
-              </div>
-
-              {/* Heart Disease */}
-              <div style={{ marginBottom: '10px', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
-                  <strong style={{ fontSize: '12px', color: '#b91c1c' }}>3. Heart Disease Analysis & Factors:</strong>
-                  <span style={{ fontSize: '11px', color: '#64748b' }}>Score: {activeReportData.predictionResults.heartDisease.riskPercentage}%</span>
-                </div>
-                <p style={{ fontSize: '11px', margin: '0 0 4px 0', color: '#334155' }}>{activeReportData.predictionResults.heartDisease.primaryInsight}</p>
-                <div style={{ fontSize: '10px', color: '#475569', marginBottom: '4px' }}>
-                  <strong>Key Factors: </strong>
-                  {activeReportData.predictionResults.heartDisease.contributingFactors.map(f => `${f.name} (${f.weight > 0 ? '+' : ''}${f.weight} pts)`).join('  |  ')}
-                </div>
-                <div style={{ padding: '6px 8px', backgroundColor: '#fef2f2', borderRadius: '4px', fontSize: '10.5px', color: '#991b1b' }}>
-                  <strong>Recommendation:</strong> {activeReportData.predictionResults.heartDisease.recommendation || 'Schedule a clinical ECG and lipid profile checkup, avoid tobacco, and consult a healthcare professional.'}
-                </div>
-              </div>
+              ))}
             </div>
 
             {/* Disclaimer */}

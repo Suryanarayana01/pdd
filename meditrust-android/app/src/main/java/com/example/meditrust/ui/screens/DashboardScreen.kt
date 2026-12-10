@@ -47,23 +47,21 @@ fun DashboardScreen(
     val predictionResults = healthViewModel.predictionResults.collectAsState().value
     val predictionHistory = healthViewModel.predictionHistory.collectAsState().value
 
-    // Calculate metrics
-    val avgRisk = if (predictionResults != null) {
-        (predictionResults.diabetes.riskPercentage +
-         predictionResults.hypertension.riskPercentage +
-         predictionResults.heartDisease.riskPercentage) / 3
+    // Calculate metrics across all evaluated conditions
+    val allEntries = if (predictionResults != null) {
+        com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(predictionResults, assessmentData)
+    } else null
+
+    val avgRisk = if (allEntries != null) {
+        allEntries.sumOf { it.second.riskPercentage } / allEntries.size
     } else {
         null
     }
 
     val healthScore = if (avgRisk != null) 100 - avgRisk else null
 
-    val highRisks = if (predictionResults != null) {
-        var count = 0
-        if (predictionResults.diabetes.riskLevel == "High") count++
-        if (predictionResults.hypertension.riskLevel == "High") count++
-        if (predictionResults.heartDisease.riskLevel == "High") count++
-        count
+    val highRisks = if (allEntries != null) {
+        allEntries.count { it.second.riskLevel == "High" }
     } else {
         null
     }
@@ -365,7 +363,8 @@ fun DashboardScreen(
                         // Custom ECG-like trend line
                         // Sort chronologically (oldest first)
                         val historyScores = predictionHistory.reversed().map { p ->
-                            val avg = (p.diabetes.riskPercentage + p.hypertension.riskPercentage + p.heartDisease.riskPercentage) / 3
+                            val entries = com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(p)
+                            val avg = entries.sumOf { it.second.riskPercentage } / entries.size
                             100 - avg
                         }
                         Box(
@@ -543,12 +542,23 @@ fun DashboardScreen(
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                         }
-                    } else {
-                        InsightItem("Cardiovascular Health", predictionResults.heartDisease.primaryInsight, Color(0xFFF43F5E), Color(0xFFFFE4E6))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        InsightItem("Metabolic Status", predictionResults.diabetes.primaryInsight, AmberAlert, AmberAlertBg)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        InsightItem("Blood Pressure Analysis", predictionResults.hypertension.primaryInsight, MedicalTeal, MedicalTealLight)
+                    } else if (allEntries != null) {
+                        allEntries.forEachIndexed { idx, (label, pred) ->
+                            val tint = when {
+                                pred.riskLevel == "High" -> Color(0xFFF43F5E)
+                                pred.riskLevel == "Medium" -> AmberAlert
+                                else -> MedicalTeal
+                            }
+                            val bg = when {
+                                pred.riskLevel == "High" -> Color(0xFFFFE4E6)
+                                pred.riskLevel == "Medium" -> AmberAlertBg
+                                else -> MedicalTealLight
+                            }
+                            InsightItem("$label (${pred.riskPercentage}%)", pred.primaryInsight, tint, bg)
+                            if (idx < allEntries.lastIndex) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
                     }
                 }
             }

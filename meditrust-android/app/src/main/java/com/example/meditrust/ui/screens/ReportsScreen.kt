@@ -280,7 +280,7 @@ fun ReportListItem(
                     color = DarkNavy
                 )
                 Text(
-                    text = "${report.dateGenerated} • DM ${report.diabetes.riskPercentage}% | HTN ${report.hypertension.riskPercentage}% | HD ${report.heartDisease.riskPercentage}%",
+                    text = "${report.dateGenerated} • 6 Conditions Evaluated (DM ${report.diabetes.riskPercentage}% | HTN ${report.hypertension.riskPercentage}% | HD ${report.heartDisease.riskPercentage}%)",
                     fontSize = 12.sp,
                     color = SlateMedium,
                     modifier = Modifier.padding(top = 2.dp)
@@ -362,11 +362,10 @@ fun ReportDetailsDialog(
                     }
                 }
 
-                RiskDetailSection("Diabetes", report.diabetes)
-                Spacer(modifier = Modifier.height(12.dp))
-                RiskDetailSection("Hypertension", report.hypertension)
-                Spacer(modifier = Modifier.height(12.dp))
-                RiskDetailSection("Heart Disease", report.heartDisease)
+                com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(report, assessmentData).forEachIndexed { idx, (label, pred) ->
+                    RiskDetailSection(label.removeSuffix(" Risk"), pred)
+                    if (idx < 5) Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -591,8 +590,9 @@ private fun buildPdfDocument(report: PredictionResults, assessment: AssessmentDa
 
     fun drawCondition(title: String, risk: RiskPrediction) {
         ensureSpace(48f)
+        val basisText = if (risk.confidenceScore > 0) "Model Confidence: ${risk.confidenceScore}%" else "Clinical Guideline Estimate"
         drawWrapped(
-            "$title: ${risk.riskPercentage}% (${risk.riskLevel} Risk) — Model Confidence: ${risk.confidenceScore}%",
+            "$title: ${risk.riskPercentage}% (${risk.riskLevel} Risk) — $basisText",
             10.5f,
             "#0F172A",
             bold = true,
@@ -611,9 +611,9 @@ private fun buildPdfDocument(report: PredictionResults, assessment: AssessmentDa
         yPos += 6f
     }
 
-    drawCondition("1. Diabetes Risk", report.diabetes)
-    drawCondition("2. Hypertension Risk", report.hypertension)
-    drawCondition("3. Heart Disease Risk", report.heartDisease)
+    com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(report, assessment).forEachIndexed { idx, (label, pred) ->
+        drawCondition("${idx + 1}. $label", pred)
+    }
 
     // Academic Disclaimer
     ensureSpace(45f)

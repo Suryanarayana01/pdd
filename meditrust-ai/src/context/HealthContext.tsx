@@ -35,6 +35,9 @@ export interface PredictionResults {
   diabetes: RiskPrediction;
   hypertension: RiskPrediction;
   heartDisease: RiskPrediction;
+  stroke?: RiskPrediction;
+  kidneyDisease?: RiskPrediction;
+  respiratory?: RiskPrediction;
   dateGenerated?: string;
   disclaimer?: string;
 }
@@ -338,7 +341,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
     addNotification(
       'AI Risk Prediction Ready',
-      `Risk levels calculated: Diabetes (${results.diabetes.riskLevel}), Hypertension (${results.hypertension.riskLevel}), Heart Disease (${results.heartDisease.riskLevel}).`,
+      `Evaluated 6 condition profiles — Diabetes (${results.diabetes.riskLevel}), Hypertension (${results.hypertension.riskLevel}), Heart (${results.heartDisease.riskLevel}), Stroke (${results.stroke?.riskLevel || 'Low'}), Kidney (${results.kidneyDisease?.riskLevel || 'Low'}), Respiratory (${results.respiratory?.riskLevel || 'Low'}).`,
       'prediction',
       'info'
     );

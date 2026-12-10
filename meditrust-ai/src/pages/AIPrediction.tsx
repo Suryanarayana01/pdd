@@ -1,7 +1,8 @@
 import { Link, Navigate } from 'react-router-dom';
-import { BrainCircuit, ChevronRight, Activity, Heart, Droplet, FileDown, LayoutDashboard, AlertTriangle, type LucideIcon } from 'lucide-react';
+import { BrainCircuit, ChevronRight, Activity, Heart, Droplet, Brain, ShieldCheck, Wind, FileDown, LayoutDashboard, AlertTriangle, type LucideIcon } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import type { RiskPrediction } from '../context/HealthContext';
+import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
 
 const RiskCard = ({ title, prediction, icon: Icon }: { title: string, prediction: RiskPrediction, icon: LucideIcon }) => {
   const getLevelColor = (level: string) => {
@@ -60,19 +61,34 @@ const RiskCard = ({ title, prediction, icon: Icon }: { title: string, prediction
       )}
       
       <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-        <span className="text-slate-500 font-medium">Model Test Accuracy</span>
-        <span className="font-bold text-slate-800">{prediction.confidenceScore}% (Benchmark)</span>
+        <span className="text-slate-500 font-medium">
+          {prediction.confidenceScore > 0 ? 'Model Test Accuracy' : 'Estimation Basis'}
+        </span>
+        <span className="font-bold text-slate-800">
+          {prediction.confidenceScore > 0 ? `${prediction.confidenceScore}% (Benchmark)` : 'Clinical Guideline'}
+        </span>
       </div>
     </div>
   );
 };
 
+const DISEASE_ICONS: Record<DiseaseKey, LucideIcon> = {
+  diabetes: Droplet,
+  hypertension: Activity,
+  heartDisease: Heart,
+  stroke: Brain,
+  kidneyDisease: ShieldCheck,
+  respiratory: Wind,
+};
+
 export default function AIPrediction() {
-  const { predictionResults } = useHealthContext();
+  const { predictionResults, assessmentData } = useHealthContext();
 
   if (!predictionResults) {
     return <Navigate to="/assessment" />;
   }
+
+  const diseases = getAllDiseaseEntries(predictionResults, assessmentData);
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -84,14 +100,14 @@ export default function AIPrediction() {
           AI Risk Prediction Results
         </h1>
         <p className="text-slate-600 mt-2 max-w-2xl mx-auto text-sm">
-          Calculated from your submitted clinical assessment metrics. Review your estimated risk levels and influential contributing factors below.
+          Calculated across {diseases.length} health condition profiles from your submitted clinical metrics. Review your estimated risk levels and influential contributing factors below.
         </p>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-6 mb-10">
-        <RiskCard title="Diabetes Risk" prediction={predictionResults.diabetes} icon={Droplet} />
-        <RiskCard title="Hypertension Risk" prediction={predictionResults.hypertension} icon={Activity} />
-        <RiskCard title="Heart Disease Risk" prediction={predictionResults.heartDisease} icon={Heart} />
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+        {diseases.map((d) => (
+          <RiskCard key={d.key} title={d.title} prediction={d.prediction} icon={DISEASE_ICONS[d.key]} />
+        ))}
       </div>
 
       {/* Action Banner to Explainable AI & Reports */}

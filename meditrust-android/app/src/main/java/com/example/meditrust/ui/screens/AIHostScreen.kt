@@ -260,9 +260,8 @@ fun PredictionsTabContent(
     onOpenPdf: (android.net.Uri) -> Unit = {},
     onExplainClick: () -> Unit = {}
 ) {
-    val avgRisk = (results.diabetes.riskPercentage +
-        results.hypertension.riskPercentage +
-        results.heartDisease.riskPercentage) / 3
+    val allConditions = com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(results, assessmentData)
+    val avgRisk = allConditions.sumOf { it.second.riskPercentage } / allConditions.size
     val wellnessScore = (100 - avgRisk).coerceIn(0, 100)
 
     Column {
@@ -395,17 +394,18 @@ fun PredictionsTabContent(
             color = DarkNavy
         )
         Text(
-            text = "Calculated dynamically from your vital readings and lifestyle inputs.",
+            text = "Calculated dynamically across ${allConditions.size} health conditions from your vitals and lifestyle.",
             fontSize = 12.sp,
             color = SlateMedium,
             modifier = Modifier.padding(bottom = 14.dp)
         )
 
-        RiskSectionCard("Diabetes Risk", results.diabetes)
-        Spacer(modifier = Modifier.height(14.dp))
-        RiskSectionCard("Hypertension Risk", results.hypertension)
-        Spacer(modifier = Modifier.height(14.dp))
-        RiskSectionCard("Heart Disease Risk", results.heartDisease)
+        allConditions.forEachIndexed { idx, (label, pred) ->
+            RiskSectionCard(label, pred)
+            if (idx < allConditions.lastIndex) {
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
     }
 }
 
@@ -479,7 +479,7 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Model Confidence",
+                    text = if (prediction.confidenceScore > 0) "Model Confidence" else "Estimation Basis",
                     fontSize = 12.sp,
                     color = SlateMedium,
                     fontWeight = FontWeight.Medium
@@ -489,7 +489,7 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = "${prediction.confidenceScore}%",
+                        text = if (prediction.confidenceScore > 0) "${prediction.confidenceScore}%" else "Guideline",
                         fontSize = 11.sp,
                         color = MedicalTealDark,
                         fontWeight = FontWeight.Bold,
@@ -560,6 +560,9 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
 fun ExplainableTabContent(results: PredictionResults) {
     var subTab by remember { mutableStateOf(0) }
 
+    val xaiConditions = com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(results)
+    val shortNames = listOf("Diabetes", "Hypertension", "Heart", "Stroke", "Kidney", "Respiratory")
+
     Column {
         Text(
             text = "Explainable AI Dashboard",
@@ -574,45 +577,45 @@ fun ExplainableTabContent(results: PredictionResults) {
             modifier = Modifier.padding(bottom = 12.dp)
         )
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFFE2E8F0), shape = RoundedCornerShape(10.dp))
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf("Diabetes", "Hypertension", "Heart Disease").forEachIndexed { idx, label ->
-                val selected = subTab == idx
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (selected) Color.White else Color.Transparent, shape = RoundedCornerShape(8.dp))
-                        .clickable { subTab = idx }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+            shortNames.chunked(3).forEachIndexed { rowIdx, rowLabels ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = label,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) MedicalTealDark else SlateMedium
-                    )
+                    rowLabels.forEachIndexed { colIdx, label ->
+                        val tabIdx = rowIdx * 3 + colIdx
+                        val selected = subTab == tabIdx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (selected) Color.White else Color.Transparent, shape = RoundedCornerShape(8.dp))
+                                .clickable { subTab = tabIdx }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) MedicalTealDark else SlateMedium
+                            )
+                        }
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        val conditionTitle = when (subTab) {
-            0 -> "Diabetes"
-            1 -> "Hypertension"
-            else -> "Heart Disease"
-        }
-        val selectedPrediction = when (subTab) {
-            0 -> results.diabetes
-            1 -> results.hypertension
-            else -> results.heartDisease
-        }
+        val conditionTitle = xaiConditions.getOrNull(subTab)?.first?.removeSuffix(" Risk") ?: "Diabetes"
+        val selectedPrediction = xaiConditions.getOrNull(subTab)?.second ?: results.diabetes
 
         // Condition Banner inside Explainable AI
         Card(
@@ -633,7 +636,7 @@ fun ExplainableTabContent(results: PredictionResults) {
                         color = DarkNavy
                     )
                     Text(
-                        text = "${selectedPrediction.riskLevel} Risk • Confidence ${selectedPrediction.confidenceScore}%",
+                        text = if (selectedPrediction.confidenceScore > 0) "${selectedPrediction.riskLevel} Risk • Confidence ${selectedPrediction.confidenceScore}%" else "${selectedPrediction.riskLevel} Risk • Guideline Estimate",
                         fontSize = 12.sp,
                         color = SlateMedium,
                         modifier = Modifier.padding(top = 2.dp)

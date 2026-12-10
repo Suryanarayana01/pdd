@@ -196,6 +196,9 @@ data class PredictionResults(
     val diabetes: RiskPrediction,
     val hypertension: RiskPrediction,
     val heartDisease: RiskPrediction,
+    val stroke: RiskPrediction? = null,
+    val kidneyDisease: RiskPrediction? = null,
+    val respiratory: RiskPrediction? = null,
     val dateGenerated: String
 ) {
     fun toJsonObject(): JSONObject {
@@ -203,6 +206,9 @@ data class PredictionResults(
             put("diabetes", diabetes.toJsonObject())
             put("hypertension", hypertension.toJsonObject())
             put("heartDisease", heartDisease.toJsonObject())
+            if (stroke != null) put("stroke", stroke.toJsonObject())
+            if (kidneyDisease != null) put("kidneyDisease", kidneyDisease.toJsonObject())
+            if (respiratory != null) put("respiratory", respiratory.toJsonObject())
             put("dateGenerated", dateGenerated)
         }
     }
@@ -213,6 +219,9 @@ data class PredictionResults(
                 diabetes = RiskPrediction.fromJsonObject(json.getJSONObject("diabetes")),
                 hypertension = RiskPrediction.fromJsonObject(json.getJSONObject("hypertension")),
                 heartDisease = RiskPrediction.fromJsonObject(json.getJSONObject("heartDisease")),
+                stroke = json.optJSONObject("stroke")?.let { RiskPrediction.fromJsonObject(it) },
+                kidneyDisease = json.optJSONObject("kidneyDisease")?.let { RiskPrediction.fromJsonObject(it) },
+                respiratory = json.optJSONObject("respiratory")?.let { RiskPrediction.fromJsonObject(it) },
                 dateGenerated = json.optString("dateGenerated", "")
             )
         }

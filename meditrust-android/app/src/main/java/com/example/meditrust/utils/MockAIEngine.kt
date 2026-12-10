@@ -46,6 +46,174 @@ object MockAIEngine {
             hw.contains("ranchu")
     }
 
+    private fun computeSharedWeights(data: AssessmentData): Map<String, Int> {
+        val age = data.age.toIntOrNull() ?: 30
+        val heightCm = data.height.toDoubleOrNull() ?: 170.0
+        val weightKg = data.weight.toDoubleOrNull() ?: 70.0
+        val bmi = if (heightCm > 0) weightKg / (heightCm / 100.0).pow(2) else 22.0
+        val (sysBP, _) = parseBP(data.bloodPressure)
+        val bloodSugar = data.bloodSugar.toIntOrNull() ?: 90
+
+        val ageWeight = if (age > 50) 15 else if (age > 40) 10 else 5
+        val bmiWeight = if (bmi > 30) 20 else if (bmi > 25) 10 else 0
+        val sysBPWeight = if (sysBP > 140) 25 else if (sysBP > 130) 15 else 0
+        val sugarWeight = if (bloodSugar > 125) 30 else if (bloodSugar > 100) 15 else 0
+        val smokingWeight = when (data.smokingStatus) {
+            "Current" -> 20
+            "Former" -> 10
+            else -> -5
+        }
+        val exerciseWeight = when (data.exerciseFrequency) {
+            "Never" -> 15
+            "Rarely" -> 10
+            "Weekly" -> -5
+            "3–5 times per week", "3-5 times per week", "2–3 times/week" -> -15
+            "Daily" -> -20
+            else -> 0
+        }
+        return mapOf(
+            "sysBP" to sysBP,
+            "bloodSugar" to bloodSugar,
+            "ageWeight" to ageWeight,
+            "bmiWeight" to bmiWeight,
+            "sysBPWeight" to sysBPWeight,
+            "sugarWeight" to sugarWeight,
+            "smokingWeight" to smokingWeight,
+            "exerciseWeight" to exerciseWeight
+        )
+    }
+
+    fun generateExtendedPredictions(data: AssessmentData): Triple<RiskPrediction, RiskPrediction, RiskPrediction> {
+        val w = computeSharedWeights(data)
+        val sysBP = w["sysBP"] ?: 120
+        val bloodSugar = w["bloodSugar"] ?: 90
+        val ageWeight = w["ageWeight"] ?: 5
+        val bmiWeight = w["bmiWeight"] ?: 0
+        val sysBPWeight = w["sysBPWeight"] ?: 0
+        val sugarWeight = w["sugarWeight"] ?: 0
+        val smokingWeight = w["smokingWeight"] ?: -5
+        val exerciseWeight = w["exerciseWeight"] ?: 0
+
+        val neuroSymptoms = data.symptoms.filter {
+            it in setOf("Dizziness", "Tingling or Numbness", "Blurred Vision", "Headache")
+        }
+        val neuroWeight = if (neuroSymptoms.isNotEmpty()) 15 else 0
+        val strokeRisk = max(5, min(95, 5 + ageWeight + sysBPWeight + smokingWeight + (sugarWeight / 2) + exerciseWeight + neuroWeight))
+        val stroke = RiskPrediction(
+            riskPercentage = strokeRisk,
+            riskLevel = getRiskLevel(strokeRisk),
+            confidenceScore = 0,
+            primaryInsight = if (strokeRisk > 50) {
+                "Elevated blood pressure and neuro-vascular risk factors warrant preventive clinical monitoring."
+            } else {
+                "Cerebrovascular risk indicators appear stable at current vital readings."
+            },
+            contributingFactors = listOf(
+                ContributingFactor("Blood Pressure", sysBPWeight, "#6366f1", "Systolic BP of $sysBP mmHg is the primary cerebrovascular stress driver."),
+                ContributingFactor("Smoking Status", smokingWeight, "#f59e0b", "Smoking status (${data.smokingStatus}) influences arterial stiffness and clotting risk."),
+                ContributingFactor(
+                    "Neurological Symptoms",
+                    neuroWeight,
+                    "#0ea5e9",
+                    if (neuroSymptoms.isNotEmpty()) "Reported symptoms (${neuroSymptoms.joinToString(", ")}) raised vascular screening attention." else "No acute neuro-vascular symptoms reported."
+                ),
+                ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Exercise habit (${data.exerciseFrequency}) supports healthy cerebral circulation.")
+            ),
+            recommendation = if (strokeRisk > 50) {
+                "Control systolic pressure consistently, stop tobacco exposure, and consult a physician if dizziness or numbness occurs."
+            } else {
+                "Stay physically active, keep blood pressure below 120/80 mmHg, and maintain steady hydration."
+            }
+        )
+
+        val renalSymptoms = data.symptoms.filter {
+            it in setOf("Frequent Urination", "Swelling in Legs or Ankles", "Fatigue", "Nausea")
+        }
+        val renalWeight = if (renalSymptoms.isNotEmpty()) 15 else 0
+        val kidneyRisk = max(5, min(95, 5 + (ageWeight * 4 / 5) + (bmiWeight / 2) + sysBPWeight + sugarWeight + renalWeight))
+        val kidney = RiskPrediction(
+            riskPercentage = kidneyRisk,
+            riskLevel = getRiskLevel(kidneyRisk),
+            confidenceScore = 0,
+            primaryInsight = if (kidneyRisk > 50) {
+                "Combined glycemic and arterial pressure load can increase renal filtration stress."
+            } else {
+                "Metabolic and blood pressure burden on renal filtration remains low."
+            },
+            contributingFactors = listOf(
+                ContributingFactor("Blood Sugar", sugarWeight, "#f43f5e", "Fasting glucose of $bloodSugar mg/dL directly affects kidney microvascular load."),
+                ContributingFactor("Blood Pressure", sysBPWeight, "#10b981", "Systolic pressure of $sysBP mmHg impacts renal glomerular filtration."),
+                ContributingFactor(
+                    "Renal Symptoms",
+                    renalWeight,
+                    "#0ea5e9",
+                    if (renalSymptoms.isNotEmpty()) "Reported indicators (${renalSymptoms.joinToString(", ")}) add screening weight." else "No renal warning symptoms reported."
+                )
+            ),
+            recommendation = if (kidneyRisk > 50) {
+                "Request a basic metabolic panel (creatinine/eGFR) and urine albumin check, stay hydrated, and control sugar & BP."
+            } else {
+                "Maintain healthy hydration, avoid unnecessary NSAID painkiller overuse, and keep balanced BP/glucose."
+            }
+        )
+
+        val respSymptoms = data.symptoms.filter {
+            it in setOf("Shortness of Breath", "Persistent Cough", "Sore Throat", "Fever", "Chest Pain")
+        }
+        val respSymptomWeight = if (respSymptoms.isNotEmpty()) min(25, respSymptoms.size * 10) else 0
+        val respRisk = max(5, min(95, 10 + (ageWeight / 2) + smokingWeight + exerciseWeight + respSymptomWeight))
+        val respiratory = RiskPrediction(
+            riskPercentage = respRisk,
+            riskLevel = getRiskLevel(respRisk),
+            confidenceScore = 0,
+            primaryInsight = if (respRisk > 50) {
+                "Respiratory symptom flags or airway irritants indicate elevated pulmonary risk."
+            } else {
+                "Airway and cardiopulmonary activity indicators look stable."
+            },
+            contributingFactors = listOf(
+                ContributingFactor(
+                    "Airway Symptoms",
+                    respSymptomWeight,
+                    "#0ea5e9",
+                    if (respSymptoms.isNotEmpty()) "Active symptoms (${respSymptoms.joinToString(", ")}) elevated airway screening." else "No acute respiratory symptoms reported."
+                ),
+                ContributingFactor("Smoking Exposure", smokingWeight, "#f59e0b", "Smoking status (${data.smokingStatus}) directly affects bronchial airway health."),
+                ContributingFactor("Activity Level", exerciseWeight, "#10b981", "Exercise frequency (${data.exerciseFrequency}) supports lung vital capacity.")
+            ),
+            recommendation = if (respRisk > 50) {
+                "Avoid smoke or dust irritants, monitor breathing comfort, and consult a physician if coughing or breathlessness persists."
+            } else {
+                "Continue aerobic conditioning and clean-air habits to preserve strong lung capacity."
+            }
+        )
+
+        return Triple(stroke, kidney, respiratory)
+    }
+
+    fun getAllConditionEntries(
+        results: PredictionResults,
+        assessment: AssessmentData? = null
+    ): List<Pair<String, RiskPrediction>> {
+        val defaultData = assessment ?: AssessmentData(
+            age = "30", gender = "Other", height = "170", weight = "70",
+            bloodPressure = "120/80", bloodSugar = "90", heartRate = "72",
+            smokingStatus = "Never", exerciseFrequency = "Weekly", symptoms = emptyList()
+        )
+        val ext = if (results.stroke == null || results.kidneyDisease == null || results.respiratory == null) {
+            generateExtendedPredictions(defaultData)
+        } else null
+
+        return listOf(
+            "Diabetes Risk" to results.diabetes,
+            "Hypertension Risk" to results.hypertension,
+            "Heart Disease Risk" to results.heartDisease,
+            "Stroke Risk" to (results.stroke ?: ext!!.first),
+            "Kidney Disease Risk" to (results.kidneyDisease ?: ext!!.second),
+            "Respiratory Illness Risk" to (results.respiratory ?: ext!!.third)
+        )
+    }
+
     fun generatePrediction(data: AssessmentData): PredictionResults {
         if (!isEmulator()) {
             return fallbackLocalPrediction(data)
@@ -114,11 +282,15 @@ object MockAIEngine {
                     )
                 }
 
+                val ext = generateExtendedPredictions(data)
                 android.util.Log.d("MediTrust", "FASTAPI_SUCCESS")
                 return PredictionResults(
                     diabetes = parseRisk("diabetes"),
                     hypertension = parseRisk("hypertension"),
                     heartDisease = parseRisk("heartDisease"),
+                    stroke = ext.first,
+                    kidneyDisease = ext.second,
+                    respiratory = ext.third,
                     dateGenerated = responseJson.getString("dateGenerated")
                 )
             } else {
@@ -279,6 +451,7 @@ object MockAIEngine {
             recommendation = if (heartRisk > 50) "Schedule a comprehensive cardiovascular screening, adhere to heart-healthy dietary patterns, and eliminate tobacco exposure." else "Continue regular cardiovascular aerobic exercise, eat omega-3 rich foods, and maintain annual check-ups."
         )
 
+        val ext = generateExtendedPredictions(data)
         val formatter = SimpleDateFormat("MMM d, yyyy", Locale.US)
         val dateString = formatter.format(Date())
 
@@ -286,6 +459,9 @@ object MockAIEngine {
             diabetes = diabetesPrediction,
             hypertension = htnPrediction,
             heartDisease = heartPrediction,
+            stroke = ext.first,
+            kidneyDisease = ext.second,
+            respiratory = ext.third,
             dateGenerated = dateString
         )
     }

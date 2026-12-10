@@ -96,39 +96,31 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
                                     if (predMap != null) {
                                         val date = predMap["dateGenerated"] as? String ?: ""
-                                        val diabMap = predMap["diabetes"] as? Map<*, *>
-                                        val htnMap = predMap["hypertension"] as? Map<*, *>
-                                        val hdMap = predMap["heartDisease"] as? Map<*, *>
+                                        fun mapRisk(riskMap: Map<*, *>?, defaultConf: Int): RiskPrediction {
+                                            return RiskPrediction(
+                                                riskPercentage = (riskMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
+                                                riskLevel = riskMap?.get("riskLevel") as? String ?: "Low",
+                                                confidenceScore = (riskMap?.get("confidenceScore") as? Number)?.toInt() ?: defaultConf,
+                                                primaryInsight = riskMap?.get("primaryInsight") as? String ?: "",
+                                                contributingFactors = parseFactors(riskMap?.get("contributingFactors")),
+                                                recommendation = riskMap?.get("recommendation") as? String ?: ""
+                                            )
+                                        }
 
-                                        val diab = RiskPrediction(
-                                            riskPercentage = (diabMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
-                                            riskLevel = diabMap?.get("riskLevel") as? String ?: "Low",
-                                            confidenceScore = (diabMap?.get("confidenceScore") as? Number)?.toInt() ?: 73,
-                                            primaryInsight = diabMap?.get("primaryInsight") as? String ?: "",
-                                            contributingFactors = parseFactors(diabMap?.get("contributingFactors")),
-                                            recommendation = diabMap?.get("recommendation") as? String ?: ""
-                                        )
-                                        val htn = RiskPrediction(
-                                            riskPercentage = (htnMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
-                                            riskLevel = htnMap?.get("riskLevel") as? String ?: "Low",
-                                            confidenceScore = (htnMap?.get("confidenceScore") as? Number)?.toInt() ?: 74,
-                                            primaryInsight = htnMap?.get("primaryInsight") as? String ?: "",
-                                            contributingFactors = parseFactors(htnMap?.get("contributingFactors")),
-                                            recommendation = htnMap?.get("recommendation") as? String ?: ""
-                                        )
-                                        val hd = RiskPrediction(
-                                            riskPercentage = (hdMap?.get("riskPercentage") as? Number)?.toInt() ?: 15,
-                                            riskLevel = hdMap?.get("riskLevel") as? String ?: "Low",
-                                            confidenceScore = (hdMap?.get("confidenceScore") as? Number)?.toInt() ?: 69,
-                                            primaryInsight = hdMap?.get("primaryInsight") as? String ?: "",
-                                            contributingFactors = parseFactors(hdMap?.get("contributingFactors")),
-                                            recommendation = hdMap?.get("recommendation") as? String ?: ""
-                                        )
+                                        val diab = mapRisk(predMap["diabetes"] as? Map<*, *>, 73)
+                                        val htn = mapRisk(predMap["hypertension"] as? Map<*, *>, 74)
+                                        val hd = mapRisk(predMap["heartDisease"] as? Map<*, *>, 69)
+                                        val strokeObj = (predMap["stroke"] as? Map<*, *>)?.let { mapRisk(it, 0) }
+                                        val kidneyObj = (predMap["kidneyDisease"] as? Map<*, *>)?.let { mapRisk(it, 0) }
+                                        val respObj = (predMap["respiratory"] as? Map<*, *>)?.let { mapRisk(it, 0) }
 
                                         val predResult = PredictionResults(
                                             diabetes = diab,
                                             hypertension = htn,
                                             heartDisease = hd,
+                                            stroke = strokeObj,
+                                            kidneyDisease = kidneyObj,
+                                            respiratory = respObj,
                                             dateGenerated = date
                                         )
                                         cloudHistory.add(predResult)
@@ -221,6 +213,27 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                         timeZone = TimeZone.getTimeZone("UTC")
                     }.format(Date())
 
+                    fun riskToMap(r: RiskPrediction) = hashMapOf(
+                        "riskPercentage" to r.riskPercentage,
+                        "riskLevel" to r.riskLevel,
+                        "confidenceScore" to r.confidenceScore,
+                        "primaryInsight" to r.primaryInsight,
+                        "recommendation" to r.recommendation,
+                        "contributingFactors" to r.contributingFactors.map { f ->
+                            hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
+                        }
+                    )
+
+                    val predMap = hashMapOf<String, Any>(
+                        "dateGenerated" to results.dateGenerated,
+                        "diabetes" to riskToMap(results.diabetes),
+                        "hypertension" to riskToMap(results.hypertension),
+                        "heartDisease" to riskToMap(results.heartDisease)
+                    )
+                    results.stroke?.let { predMap["stroke"] = riskToMap(it) }
+                    results.kidneyDisease?.let { predMap["kidneyDisease"] = riskToMap(it) }
+                    results.respiratory?.let { predMap["respiratory"] = riskToMap(it) }
+
                     val assessmentMap = hashMapOf(
                         "id" to recordId,
                         "userId" to currentUser.uid,
@@ -239,39 +252,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                             "exerciseFrequency" to data.exerciseFrequency,
                             "symptoms" to data.symptoms
                         ),
-                        "predictionResults" to hashMapOf(
-                            "dateGenerated" to results.dateGenerated,
-                            "diabetes" to hashMapOf(
-                                "riskPercentage" to results.diabetes.riskPercentage,
-                                "riskLevel" to results.diabetes.riskLevel,
-                                "confidenceScore" to results.diabetes.confidenceScore,
-                                "primaryInsight" to results.diabetes.primaryInsight,
-                                "recommendation" to results.diabetes.recommendation,
-                                "contributingFactors" to results.diabetes.contributingFactors.map { f ->
-                                    hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
-                                }
-                            ),
-                            "hypertension" to hashMapOf(
-                                "riskPercentage" to results.hypertension.riskPercentage,
-                                "riskLevel" to results.hypertension.riskLevel,
-                                "confidenceScore" to results.hypertension.confidenceScore,
-                                "primaryInsight" to results.hypertension.primaryInsight,
-                                "recommendation" to results.hypertension.recommendation,
-                                "contributingFactors" to results.hypertension.contributingFactors.map { f ->
-                                    hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
-                                }
-                            ),
-                            "heartDisease" to hashMapOf(
-                                "riskPercentage" to results.heartDisease.riskPercentage,
-                                "riskLevel" to results.heartDisease.riskLevel,
-                                "confidenceScore" to results.heartDisease.confidenceScore,
-                                "primaryInsight" to results.heartDisease.primaryInsight,
-                                "recommendation" to results.heartDisease.recommendation,
-                                "contributingFactors" to results.heartDisease.contributingFactors.map { f ->
-                                    hashMapOf("name" to f.name, "weight" to f.weight, "color" to f.color, "description" to f.description)
-                                }
-                            )
-                        )
+                        "predictionResults" to predMap
                     )
 
                     firestore.collection("assessments").document(recordId).set(assessmentMap)

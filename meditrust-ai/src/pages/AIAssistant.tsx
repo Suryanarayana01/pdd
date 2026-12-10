@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
+import { getAllDiseaseEntries } from '../utils/mockAIEngine';
 import {
   createMessageId,
   createTimestamp,
@@ -136,15 +137,11 @@ export default function AIAssistant() {
               <span>Loaded Latest Assessment Context:</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 font-bold">
-              <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
-                Diabetes: {predictionResults.diabetes.riskPercentage}%
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
-                Hypertension: {predictionResults.hypertension.riskPercentage}%
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
-                Heart: {predictionResults.heartDisease.riskPercentage}%
-              </span>
+              {getAllDiseaseEntries(predictionResults, assessmentData).map((d) => (
+                <span key={d.key} className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                  {d.shortTitle}: {d.prediction.riskPercentage}%
+                </span>
+              ))}
             </div>
           </div>
         )}

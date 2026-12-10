@@ -160,7 +160,10 @@ async function runTests() {
         await driver.executeScript("arguments[0].click();", assessSubmit);
 
         await driver.wait(until.urlContains("/prediction"), 10000);
-        console.log(`SUCCESS: Assessment saved and redirected to /prediction! Current URL is: ${await driver.getCurrentUrl()}`);
+        await driver.wait(until.elementLocated(By.xpath("//h3[contains(., 'Stroke Risk')]")), 5000);
+        await driver.wait(until.elementLocated(By.xpath("//h3[contains(., 'Kidney Disease Risk')]")), 5000);
+        await driver.wait(until.elementLocated(By.xpath("//h3[contains(., 'Respiratory Illness Risk')]")), 5000);
+        console.log(`SUCCESS: Assessment saved and 6 disease risk cards rendered at ${await driver.getCurrentUrl()}`);
 
         // Test 6: Web AI Bot (Floating Bot + /ai-assistant full page)
         console.log("\n[Test 6] Testing MediTrust AI Bot...");

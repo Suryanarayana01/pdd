@@ -1,4 +1,5 @@
 import type { AssessmentData, PredictionResults, RiskPrediction } from '../context/HealthContext';
+import { getAllDiseaseEntries } from './mockAIEngine';
 
 export interface BotMessage {
   id: string;
@@ -80,9 +81,13 @@ function buildConditionSummary(
   const recommendation =
     (prediction as unknown as { recommendation?: string }).recommendation || fallbackAdvice;
   const factorsText = prediction.contributingFactors.map(formatFactorLine).join('\n');
+  const basisLabel =
+    prediction.confidenceScore > 0
+      ? `Benchmark Accuracy: ${prediction.confidenceScore}%`
+      : 'Clinical Guideline Estimate';
 
   return [
-    `${title}: ${prediction.riskPercentage}% (${prediction.riskLevel} Risk | Benchmark Accuracy: ${prediction.confidenceScore}%)`,
+    `${title}: ${prediction.riskPercentage}% (${prediction.riskLevel} Risk | ${basisLabel})`,
     '',
     `Primary Insight: ${prediction.primaryInsight}`,
     '',
@@ -183,6 +188,42 @@ export function processHealthQuestion(
     };
   }
 
+  if (q.includes('stroke') || q.includes('brain') || q.includes('neuro')) {
+    const stroke = getAllDiseaseEntries(results, assessment).find((e) => e.key === 'stroke')!.prediction;
+    return {
+      sender: 'ai',
+      content: buildConditionSummary(
+        'Stroke Risk Analysis',
+        stroke,
+        'Control blood pressure below 120/80 mmHg, avoid tobacco smoke, and seek care for sudden numbness or dizziness.',
+      ),
+    };
+  }
+
+  if (q.includes('kidney') || q.includes('renal') || q.includes('urination')) {
+    const kidney = getAllDiseaseEntries(results, assessment).find((e) => e.key === 'kidneyDisease')!.prediction;
+    return {
+      sender: 'ai',
+      content: buildConditionSummary(
+        'Kidney Disease Risk Analysis',
+        kidney,
+        'Stay hydrated, manage fasting blood sugar and blood pressure, and ask a doctor about routine eGFR/urine albumin screening.',
+      ),
+    };
+  }
+
+  if (q.includes('respiratory') || q.includes('lung') || q.includes('cough') || q.includes('breath') || q.includes('asthma')) {
+    const respiratory = getAllDiseaseEntries(results, assessment).find((e) => e.key === 'respiratory')!.prediction;
+    return {
+      sender: 'ai',
+      content: buildConditionSummary(
+        'Respiratory Illness Risk Analysis',
+        respiratory,
+        'Avoid airborne irritants and tobacco smoke, practice breathing/aerobic exercises, and consult a doctor if coughing persists.',
+      ),
+    };
+  }
+
   if (q.includes('bmi') || q.includes('weight') || q.includes('height') || q.includes('vital')) {
     const bmi = computeBmi(assessment);
     const bmiStatus =
@@ -217,11 +258,11 @@ export function processHealthQuestion(
     q.includes('reduce') ||
     q.includes('lower')
   ) {
-    const highest = [
-      { name: 'Diabetes', risk: results.diabetes.riskPercentage },
-      { name: 'Hypertension', risk: results.hypertension.riskPercentage },
-      { name: 'Heart Disease', risk: results.heartDisease.riskPercentage },
-    ].sort((a, b) => b.risk - a.risk)[0];
+    const allConditions = getAllDiseaseEntries(results, assessment).map((e) => ({
+      name: e.shortTitle,
+      risk: e.prediction.riskPercentage,
+    }));
+    const highest = allConditions.sort((a, b) => b.risk - a.risk)[0];
 
     return {
       sender: 'ai',
@@ -243,11 +284,9 @@ export function processHealthQuestion(
     q.includes('summary') ||
     q.includes('explain')
   ) {
+    const allEntries = getAllDiseaseEntries(results, assessment);
     const avgRisk = Math.round(
-      (results.diabetes.riskPercentage +
-        results.hypertension.riskPercentage +
-        results.heartDisease.riskPercentage) /
-        3,
+      allEntries.reduce((sum, item) => sum + item.prediction.riskPercentage, 0) / allEntries.length,
     );
     const healthScore = 100 - avgRisk;
     const bmi = computeBmi(assessment);
@@ -260,12 +299,12 @@ export function processHealthQuestion(
         `• Vitals: BP ${assessment.bloodPressure} mmHg | Glucose ${assessment.bloodSugar} mg/dL | HR ${assessment.heartRate} bpm`,
         `• Habits: Smoking — ${assessment.smokingStatus} | Exercise — ${assessment.exerciseFrequency}`,
         '',
-        'AI Risk Predictions:',
-        `• Diabetes: ${results.diabetes.riskPercentage}% (${results.diabetes.riskLevel})`,
-        `• Hypertension: ${results.hypertension.riskPercentage}% (${results.hypertension.riskLevel})`,
-        `• Heart Disease: ${results.heartDisease.riskPercentage}% (${results.heartDisease.riskLevel})`,
+        'AI Risk Predictions (6 Conditions):',
+        ...allEntries.map(
+          (e) => `• ${e.shortTitle}: ${e.prediction.riskPercentage}% (${e.prediction.riskLevel})`,
+        ),
         '',
-        `Composite Health Index: ${healthScore}/100. Ask about Diabetes, Hypertension, Heart Disease, or Lifestyle Tips for deeper details!`,
+        `Composite Health Index: ${healthScore}/100. Ask about Diabetes, Hypertension, Heart Disease, Stroke, Kidney Disease, or Respiratory Risk for deeper details!`,
       ].join('\n'),
     };
   }

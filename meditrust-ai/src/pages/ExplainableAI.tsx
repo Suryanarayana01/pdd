@@ -3,11 +3,12 @@ import { Navigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend } from 'recharts';
 import { useHealthContext } from '../context/HealthContext';
 import type { RiskPrediction } from '../context/HealthContext';
-import { Droplet, Activity, Heart, ShieldAlert, Award, UserCheck, Check } from 'lucide-react';
+import { Droplet, Activity, Heart, Brain, ShieldCheck, Wind, ShieldAlert, Award, UserCheck, Check } from 'lucide-react';
+import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
 
 export default function ExplainableAI() {
-  const { predictionResults } = useHealthContext();
-  const [activeCategory, setActiveCategory] = useState<'diabetes' | 'hypertension' | 'heartDisease'>('heartDisease');
+  const { predictionResults, assessmentData } = useHealthContext();
+  const [activeCategory, setActiveCategory] = useState<DiseaseKey>('heartDisease');
   const [activeTab, setActiveTab] = useState<'importance' | 'bias' | 'accuracy' | 'privacy'>('importance');
 
   // Consent states
@@ -100,7 +101,9 @@ export default function ExplainableAI() {
     return <Navigate to="/assessment" />;
   }
 
-  const currentPrediction: RiskPrediction = predictionResults[activeCategory];
+  const diseaseEntries = getAllDiseaseEntries(predictionResults, assessmentData);
+  const activeEntry = diseaseEntries.find(e => e.key === activeCategory) || diseaseEntries[0];
+  const currentPrediction: RiskPrediction = activeEntry.prediction;
   
   // Sort factors by absolute weight for the chart
   const chartData = [...currentPrediction.contributingFactors].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
@@ -110,16 +113,13 @@ export default function ExplainableAI() {
       case 'diabetes': return <Droplet className="w-5 h-5" />;
       case 'hypertension': return <Activity className="w-5 h-5" />;
       case 'heartDisease': return <Heart className="w-5 h-5" />;
+      case 'stroke': return <Brain className="w-5 h-5" />;
+      case 'kidneyDisease': return <ShieldCheck className="w-5 h-5" />;
+      case 'respiratory': return <Wind className="w-5 h-5" />;
     }
   };
 
-  const getCategoryName = () => {
-    switch(activeCategory) {
-      case 'diabetes': return 'Diabetes Risk';
-      case 'hypertension': return 'Hypertension Risk';
-      case 'heartDisease': return 'Heart Disease Risk';
-    }
-  };
+  const getCategoryName = () => activeEntry.title;
 
   // Mock data for Bias Detection Analysis
   const biasData = [
@@ -146,21 +146,24 @@ export default function ExplainableAI() {
       </div>
 
       {/* Specialty/Category Switcher */}
-      <div className="flex flex-wrap justify-center gap-4 mb-8">
-        {(['diabetes', 'hypertension', 'heartDisease'] as const).map(cat => (
+      <div className="flex flex-wrap justify-center gap-3 mb-8">
+        {diseaseEntries.map(entry => (
           <button 
-            key={cat}
-            onClick={() => setActiveCategory(cat)}
-            className={`px-5 py-2.5 rounded-full font-bold text-xs transition-all flex items-center gap-2 cursor-pointer ${
-              activeCategory === cat 
+            key={entry.key}
+            onClick={() => setActiveCategory(entry.key)}
+            className={`px-4 py-2.5 rounded-full font-bold text-xs transition-all flex items-center gap-2 cursor-pointer ${
+              activeCategory === entry.key 
                 ? 'bg-teal-600 text-white shadow-md shadow-teal-600/10 border border-teal-600' 
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
             }`}
           >
-            {cat === 'diabetes' && <Droplet size={14} />}
-            {cat === 'hypertension' && <Activity size={14} />}
-            {cat === 'heartDisease' && <Heart size={14} />}
-            {cat.charAt(0).toUpperCase() + cat.slice(1).replace('Disease', ' Disease')}
+            {entry.key === 'diabetes' && <Droplet size={14} />}
+            {entry.key === 'hypertension' && <Activity size={14} />}
+            {entry.key === 'heartDisease' && <Heart size={14} />}
+            {entry.key === 'stroke' && <Brain size={14} />}
+            {entry.key === 'kidneyDisease' && <ShieldCheck size={14} />}
+            {entry.key === 'respiratory' && <Wind size={14} />}
+            {entry.shortTitle}
           </button>
         ))}
       </div>

@@ -15,6 +15,7 @@ import {
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useHealthContext } from '../context/HealthContext';
 import type { HealthAssessmentRecord } from '../context/HealthContext';
+import { getAllDiseaseEntries } from '../utils/mockAIEngine';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -39,18 +40,20 @@ export default function Dashboard() {
     }
   };
 
-  // Derive dynamic metrics if data exists
-  const avgRisk = predictionResults 
-    ? Math.round((predictionResults.diabetes.riskPercentage + predictionResults.hypertension.riskPercentage + predictionResults.heartDisease.riskPercentage) / 3)
+  // Derive dynamic metrics if data exists across all evaluated diseases
+  const currentEntries = predictionResults ? getAllDiseaseEntries(predictionResults, assessmentData) : null;
+  const avgRisk = currentEntries
+    ? Math.round(currentEntries.reduce((sum, item) => sum + item.prediction.riskPercentage, 0) / currentEntries.length)
     : null;
     
   const healthScore = avgRisk !== null ? 100 - avgRisk : null;
-  const highRisks = predictionResults ? Object.values(predictionResults).filter(r => typeof r === 'object' && 'riskLevel' in r && r.riskLevel === 'High').length : null;
+  const highRisks = currentEntries ? currentEntries.filter(item => item.prediction.riskLevel === 'High').length : null;
 
   // Map history to trend data
   const trendData = predictionHistory && predictionHistory.length > 0
     ? [...predictionHistory].reverse().map((p, idx) => {
-        const avg = Math.round((p.diabetes.riskPercentage + p.hypertension.riskPercentage + p.heartDisease.riskPercentage) / 3);
+        const entries = getAllDiseaseEntries(p);
+        const avg = Math.round(entries.reduce((sum, item) => sum + item.prediction.riskPercentage, 0) / entries.length);
         const score = 100 - avg;
         return {
           name: p.dateGenerated || `Run ${idx + 1}`,
@@ -318,37 +321,19 @@ export default function Dashboard() {
             </Link>
           </div>
           
-          {predictionResults ? (
-            <div className="space-y-3.5 flex-grow">
-              <div className="p-3.5 rounded-xl border border-teal-100 bg-teal-50/50">
-                <div className="flex items-center justify-between mb-1">
-                  <h3 className="font-bold text-slate-900 text-xs">Cardiovascular Health</h3>
-                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${predictionResults.heartDisease.riskLevel === 'High' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {predictionResults.heartDisease.riskPercentage}% ({predictionResults.heartDisease.riskLevel})
-                  </span>
+          {currentEntries ? (
+            <div className="space-y-2.5 flex-grow max-h-80 overflow-y-auto pr-1">
+              {currentEntries.map((item) => (
+                <div key={item.key} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70">
+                  <div className="flex items-center justify-between mb-1">
+                    <h3 className="font-bold text-slate-900 text-xs">{item.title}</h3>
+                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${item.prediction.riskLevel === 'High' ? 'bg-rose-100 text-rose-700' : item.prediction.riskLevel === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                      {item.prediction.riskPercentage}% ({item.prediction.riskLevel})
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium">{item.prediction.primaryInsight}</p>
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed font-medium">{predictionResults.heartDisease.primaryInsight}</p>
-              </div>
-
-              <div className="p-3.5 rounded-xl border border-amber-100 bg-amber-50/50">
-                <div className="flex items-center justify-between mb-1">
-                  <h3 className="font-bold text-slate-900 text-xs">Metabolic Status (Diabetes)</h3>
-                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${predictionResults.diabetes.riskLevel === 'High' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {predictionResults.diabetes.riskPercentage}% ({predictionResults.diabetes.riskLevel})
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 leading-relaxed font-medium">{predictionResults.diabetes.primaryInsight}</p>
-              </div>
-
-              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-                <div className="flex items-center justify-between mb-1">
-                  <h3 className="font-bold text-slate-900 text-xs">Blood Pressure Analysis</h3>
-                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${predictionResults.hypertension.riskLevel === 'High' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {predictionResults.hypertension.riskPercentage}% ({predictionResults.hypertension.riskLevel})
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 leading-relaxed font-medium">{predictionResults.hypertension.primaryInsight}</p>
-              </div>
+              ))}
 
               <div className="pt-2">
                 <Link to="/reports" className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors">

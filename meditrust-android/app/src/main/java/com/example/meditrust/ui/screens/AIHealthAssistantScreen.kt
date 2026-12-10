@@ -363,20 +363,44 @@ fun processQuestion(
         return ChatMessage(sender = "ai", content = text)
     }
 
-    // 6. Explain assessment results general
+    // 6. Explain Stroke / Kidney / Respiratory risks
+    val extEntries = com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(results, assessment)
+    if (q.contains("stroke") || q.contains("brain") || q.contains("neuro")) {
+        val stroke = extEntries[3].second
+        return ChatMessage(
+            sender = "ai",
+            content = "Your Stroke Risk is ${stroke.riskPercentage}% (${stroke.riskLevel} Risk).\n\n${stroke.primaryInsight}\n\nRecommendations: ${stroke.recommendation}"
+        )
+    }
+    if (q.contains("kidney") || q.contains("renal")) {
+        val kidney = extEntries[4].second
+        return ChatMessage(
+            sender = "ai",
+            content = "Your Kidney Disease Risk is ${kidney.riskPercentage}% (${kidney.riskLevel} Risk).\n\n${kidney.primaryInsight}\n\nRecommendations: ${kidney.recommendation}"
+        )
+    }
+    if (q.contains("respiratory") || q.contains("lung") || q.contains("cough") || q.contains("breath")) {
+        val resp = extEntries[5].second
+        return ChatMessage(
+            sender = "ai",
+            content = "Your Respiratory Illness Risk is ${resp.riskPercentage}% (${resp.riskLevel} Risk).\n\n${resp.primaryInsight}\n\nRecommendations: ${resp.recommendation}"
+        )
+    }
+
+    // 7. Explain assessment results general
     if (q.contains("assessment") || q.contains("results") || q.contains("overall") || q.contains("prediction")) {
-        val avgRisk = (results.diabetes.riskPercentage + results.hypertension.riskPercentage + results.heartDisease.riskPercentage) / 3
+        val avgRisk = extEntries.sumOf { it.second.riskPercentage } / extEntries.size
         val healthScore = 100 - avgRisk
+        val summaryLines = extEntries.joinToString("\n") { (label, p) ->
+            "- $label: ${p.riskPercentage}% (${p.riskLevel})"
+        }
         val text = "Based on your clinical assessment values:\n" +
                 "- Age: ${assessment.age} years\n" +
                 "- Gender: ${assessment.gender}\n" +
                 "- Vitals: BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, Pulse ${assessment.heartRate} bpm\n" +
                 "- Lifestyle: Smoking is ${assessment.smokingStatus}, Exercise is ${assessment.exerciseFrequency}\n\n" +
-                "AI Predictions:\n" +
-                "- Diabetes Risk: ${results.diabetes.riskPercentage}% (${results.diabetes.riskLevel})\n" +
-                "- Hypertension Risk: ${results.hypertension.riskPercentage}% (${results.hypertension.riskLevel})\n" +
-                "- Heart Disease Risk: ${results.heartDisease.riskPercentage}% (${results.heartDisease.riskLevel})\n\n" +
-                "Overall Health Index: $healthScore/100. Let me know if you would like me to detail any of these specific risk profiles!"
+                "AI Predictions (${extEntries.size} Conditions):\n$summaryLines\n\n" +
+                "Overall Health Index: $healthScore/100. Ask me about any of these 6 conditions for deeper details!"
         return ChatMessage(sender = "ai", content = text)
     }
 
