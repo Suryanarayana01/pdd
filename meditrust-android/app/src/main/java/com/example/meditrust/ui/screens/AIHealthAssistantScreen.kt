@@ -544,7 +544,7 @@ fun processQuestion(
     results: PredictionResults?,
     assessment: com.example.meditrust.model.AssessmentData?
 ): ChatMessage {
-    val q = query.lowercase(Locale.US)
+    val q = query.trim().lowercase(Locale.US)
 
     // 1. Emergency symptoms check
     val emergencyKeywords = listOf(
@@ -560,7 +560,39 @@ fun processQuestion(
         )
     }
 
-    // 2. No prediction results check
+    // 2. Greeting check
+    val greetingKeywords = listOf("hello", "hi", "hey", "good morning", "good afternoon", "good evening", "help", "who are you")
+    if (greetingKeywords.any { q == it || q.startsWith("$it ") }) {
+        val greetText = if (results != null) {
+            "Hello! I am your MediTrust AI Health Assistant. I have your latest risk predictions ready (Diabetes ${results.diabetes.riskPercentage}%, Hypertension ${results.hypertension.riskPercentage}%, Heart Disease ${results.heartDisease.riskPercentage}%). You can also ask about diseases/symptoms (MedlinePlus) or medications (openFDA)."
+        } else {
+            "Hello! I am your MediTrust AI Health Assistant. I can explain Diabetes, Hypertension, and Heart Disease risk factors, look up diseases/symptoms via MedlinePlus and medication info via openFDA, or share normal vital ranges."
+        }
+        return ChatMessage(sender = "ai", content = greetText)
+    }
+
+    // 3. Normal reference ranges check
+    if (q.contains("normal") || q.contains("target") || q.contains("range")) {
+        return ChatMessage(
+            sender = "ai",
+            content = "Standard Adult Reference Ranges (for educational comparison):\n" +
+                    "• Blood Pressure: Normal < 120/80 mmHg (Elevated 120-129 systolic; Stage 1 >= 130/80)\n" +
+                    "• Fasting Blood Sugar: Normal 70-99 mg/dL (Prediabetes 100-125; Diabetes range >= 126)\n" +
+                    "• Resting Heart Rate: Typical adult resting range is 60-100 bpm\n" +
+                    "• Body Mass Index (BMI): Healthy target is generally 18.5-24.9 kg/m²\n\n" +
+                    "Your physician may set personalized targets based on age and medical history."
+        )
+    }
+
+    // 4. Health Score formula explanation
+    if (q.contains("how is") || q.contains("health score") || q.contains("calculated")) {
+        return ChatMessage(
+            sender = "ai",
+            content = "Your Overall Health Index is computed as 100 minus the average of your predicted condition risks. Each risk model weighs clinical thresholds such as systolic blood pressure, fasting glucose, BMI, age, smoking status, exercise frequency, and reported symptoms."
+        )
+    }
+
+    // 5. No prediction results check
     if (results == null || assessment == null) {
         return ChatMessage(
             sender = "ai",
