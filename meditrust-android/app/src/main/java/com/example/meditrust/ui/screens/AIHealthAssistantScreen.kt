@@ -29,6 +29,8 @@ import com.example.meditrust.data.SharedPreferencesManager
 import com.example.meditrust.model.AssessmentData
 import com.example.meditrust.model.PredictionResults
 import com.example.meditrust.ui.theme.*
+import com.example.meditrust.utils.MedicalKnowledgeApi
+import com.example.meditrust.utils.MedicalQueryIntent
 import com.example.meditrust.utils.MockAIEngine
 import com.example.meditrust.viewmodel.HealthViewModel
 import kotlinx.coroutines.Dispatchers
@@ -372,78 +374,115 @@ suspend fun askGeminiOrFallback(
         return processQuestion(query, results, assessment)
     }
 
-    if (apiKey.isBlank()) {
-        return processQuestion(query, results, assessment)
-    }
+    val knowledge = MedicalKnowledgeApi.fetchKnowledge(query)
+    val externalRefText = MedicalKnowledgeApi.formatPromptReference(knowledge)
 
-    return withContext(Dispatchers.IO) {
-        try {
-            val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$encodedKey")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                connectTimeout = 10000
-                readTimeout = 12000
-                doOutput = true
-            }
-
-            val contextText = if (results != null && assessment != null) {
-                val allConditions = MockAIEngine.getAllConditionEntries(results, assessment)
-                    .joinToString("\n") { (label, pred) ->
-                        "- $label: ${pred.riskPercentage}% (${pred.riskLevel}) | ${pred.primaryInsight}"
-                    }
-                "Patient Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, HR ${assessment.heartRate} bpm, Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}, Symptoms=${assessment.symptoms.joinToString(", ").ifBlank { "None" }}\nAI Risk Predictions:\n$allConditions"
-            } else {
-                "No health assessment submitted yet."
-            }
-
-            val historyText = recentMessages.takeLast(6).joinToString("\n") { m ->
-                val who = if (m.sender == "user") "Patient" else "Assistant"
-                "$who: ${m.content}"
-            }
-
-            val payload = JSONObject().apply {
-                put("system_instruction", JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().put("text", "You are MediTrust AI Health Assistant for patients. Explain predictions, contributing factors, and preventive habits clearly and safely without diagnosing or prescribing medication.")))
-                })
-                put("contents", JSONArray().put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", "$contextText\n\nRecent Chat:\n$historyText\n\nPatient Question: $query")))
-                }))
-                put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.4)
-                    put("maxOutputTokens", 500)
-                })
-            }
-
-            conn.outputStream.use { os ->
-                os.write(payload.toString().toByteArray(Charsets.UTF_8))
-            }
-
-            if (conn.responseCode in 200..299) {
-                val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(responseStr)
-                val replyText = json.optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text", "")
-                    ?.trim()
-                if (!replyText.isNullOrBlank()) {
-                    return@withContext ChatMessage(
-                        sender = "ai",
-                        content = replyText,
-                        provider = "gemini"
-                    )
+    if (apiKey.isNotBlank()) {
+        val geminiReply: String? = withContext(Dispatchers.IO) {
+            try {
+                val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$encodedKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 10000
+                    readTimeout = 12000
+                    doOutput = true
                 }
+
+                val patientCtx = if (results != null && assessment != null) {
+                    val allConditions = MockAIEngine.getAllConditionEntries(results, assessment)
+                        .joinToString("\n") { (label, pred) ->
+                            "- $label: ${pred.riskPercentage}% (${pred.riskLevel}) | ${pred.primaryInsight}"
+                        }
+                    "Patient Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, HR ${assessment.heartRate} bpm, Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}, Symptoms=${assessment.symptoms.joinToString(", ").ifBlank { "None" }}\nAI Risk Predictions:\n$allConditions"
+                } else {
+                    "No health assessment submitted yet."
+                }
+                val combinedContext = listOf(patientCtx, externalRefText).filter { it.isNotBlank() }.joinToString("\n\n")
+
+                val historyText = recentMessages.takeLast(6).joinToString("\n") { m ->
+                    val who = if (m.sender == "user") "Patient" else "Assistant"
+                    "$who: ${m.content}"
+                }
+
+                val safetyInstruction = "You are MediTrust AI Health Assistant for patients. Use the assessment context and verified MedlinePlus/openFDA references provided below. Never provide definitive diagnoses, prescribe dosages, or tell patients to stop prescribed medication. Clearly state that openFDA adverse event reports do not prove causation. If external lookup returned no matching record for a medicine or disease, clearly say so instead of inventing medical facts. Include source URLs when provided."
+
+                val payload = JSONObject().apply {
+                    put("system_instruction", JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().put("text", safetyInstruction)))
+                    })
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().put("text", "$combinedContext\n\nRecent Chat:\n$historyText\n\nPatient Question: $query")))
+                    }))
+                    put("generationConfig", JSONObject().apply {
+                        put("temperature", 0.3)
+                        put("maxOutputTokens", 620)
+                    })
+                }
+
+                conn.outputStream.use { os ->
+                    os.write(payload.toString().toByteArray(Charsets.UTF_8))
+                }
+
+                if (conn.responseCode in 200..299) {
+                    val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(responseStr)
+                    val replyText = json.optJSONArray("candidates")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("content")
+                        ?.optJSONArray("parts")
+                        ?.optJSONObject(0)
+                        ?.optString("text", "")
+                        ?.trim()
+                    if (!replyText.isNullOrBlank()) {
+                        if (knowledge.foundAny && !replyText.contains("http")) {
+                            replyText + MedicalKnowledgeApi.buildSourcesFooter(knowledge)
+                        } else {
+                            replyText
+                        }
+                    } else null
+                } else null
+            } catch (e: Exception) {
+                android.util.Log.w("MediTrustGemini", "Gemini fallback: ${e.message}")
+                null
             }
-        } catch (e: Exception) {
-            android.util.Log.w("MediTrustGemini", "Gemini fallback: ${e.message}")
         }
-        processQuestion(query, results, assessment)
+        if (!geminiReply.isNullOrBlank()) {
+            return ChatMessage(sender = "ai", content = geminiReply, provider = "gemini")
+        }
     }
+
+    val personalFallback = processQuestion(query, results, assessment)
+    val isGenericOrMissingPersonal = personalFallback.content.startsWith("I can explain details regarding") ||
+        personalFallback.content.startsWith("I don't have your health assessment")
+
+    if (!isGenericOrMissingPersonal && knowledge.intent != MedicalQueryIntent.MEDICINE) {
+        return if (knowledge.foundAny) {
+            personalFallback.copy(content = personalFallback.content + MedicalKnowledgeApi.buildSourcesFooter(knowledge))
+        } else {
+            personalFallback
+        }
+    }
+
+    if (knowledge.foundAny) {
+        return ChatMessage(
+            sender = "ai",
+            content = MedicalKnowledgeApi.formatOfflineAnswer(knowledge),
+            provider = "clinical-engine"
+        )
+    }
+
+    if (knowledge.attemptedLookup && (knowledge.intent == MedicalQueryIntent.MEDICINE || knowledge.intent == MedicalQueryIntent.DISEASE_OR_SYMPTOM || knowledge.intent == MedicalQueryIntent.GENERAL)) {
+        return ChatMessage(
+            sender = "ai",
+            content = "I could not find verified information for \"${knowledge.searchTerm}\" in MedlinePlus or openFDA. Please double-check the spelling of the condition, symptom, or medicine name, or consult a qualified healthcare professional.",
+            provider = "clinical-engine"
+        )
+    }
+
+    return personalFallback
 }
 
 @Composable

@@ -1,5 +1,12 @@
 import type { AssessmentData, PredictionResults, RiskPrediction } from '../context/HealthContext';
 import { getAllDiseaseEntries } from './mockAIEngine';
+import {
+  buildSourceLinksFooter,
+  fetchMedicalKnowledge,
+  formatOfflineKnowledgeAnswer,
+  formatReferenceContextForPrompt,
+  type MedicalKnowledgeContext,
+} from './medicalApis';
 
 export interface BotMessage {
   id: string;
@@ -342,16 +349,58 @@ export function processHealthQuestion(
   return {
     sender: 'ai',
     content: [
-      'I can answer questions about your health profile and predictions. Try asking:',
+      'I can answer questions about your health profile, medical conditions, symptoms (MedlinePlus), and medications (openFDA). Try asking:',
       '• "Explain my overall prediction results"',
-      '• "Why is my diabetes risk at its current level?"',
-      '• "What does my heart disease risk mean?"',
-      '• "How can I lower my blood pressure risk?"',
+      '• "What is hypertension and how is it prevented?"',
+      '• "What are the warnings and side effects of metformin?"',
       '• "Give me diet and exercise tips for my vitals"',
       '',
-      'Remember: this assistant provides informational educational guidance and does not replace a licensed physician.',
+      'Remember: this assistant provides general educational information—not a medical diagnosis or prescription—and does not replace a licensed physician.',
     ].join('\n'),
   };
+}
+
+function buildFallbackAnswer(
+  query: string,
+  results: PredictionResults | null,
+  assessment: AssessmentData | null,
+  knowledge: MedicalKnowledgeContext,
+): Omit<BotMessage, 'id' | 'timestamp'> {
+  const localPersonal = processHealthQuestion(query, results, assessment);
+  const isPersonalGenericReply =
+    localPersonal.content.startsWith('I can answer questions about your health profile') ||
+    localPersonal.content.startsWith("I don't have a saved health assessment");
+
+  // Use local personal prediction explanation when the user specifically asked about their own vitals/predictions
+  if (!isPersonalGenericReply && knowledge.intent !== 'medicine') {
+    if (knowledge.foundAny) {
+      return {
+        ...localPersonal,
+        content: `${localPersonal.content}${buildSourceLinksFooter(knowledge)}`,
+      };
+    }
+    return localPersonal;
+  }
+
+  if (knowledge.foundAny) {
+    return {
+      sender: 'ai',
+      content: formatOfflineKnowledgeAnswer(knowledge),
+    };
+  }
+
+  if (knowledge.intent === 'medicine' || knowledge.intent === 'disease_or_symptom' || knowledge.intent === 'general') {
+    if (knowledge.attemptedLookup) {
+      return {
+        sender: 'ai',
+        content: `I could not find verified information for "${knowledge.searchTerm}" in MedlinePlus or openFDA${
+          knowledge.apiErrors.length > 0 ? ' (external service temporarily unavailable)' : ''
+        }. Please check the spelling of the condition, symptom, or medicine name, or consult a qualified healthcare professional for accurate medical guidance.`,
+      };
+    }
+  }
+
+  return localPersonal;
 }
 
 function buildPatientContextSummary(
@@ -401,6 +450,9 @@ export async function askGeminiHealthBot(
 
   const apiKey = getConfiguredGeminiKey();
   const contextSummary = buildPatientContextSummary(results, assessment);
+  const knowledge = await fetchMedicalKnowledge(query);
+  const referenceContext = formatReferenceContextForPrompt(knowledge);
+  const combinedContext = [contextSummary, referenceContext].filter(Boolean).join('\n\n');
   const historyLines = recentMessages
     .slice(-6)
     .map((m) => `${m.sender === 'user' ? 'Patient' : 'Assistant'}: ${m.content}`)
@@ -413,9 +465,11 @@ export async function askGeminiHealthBot(
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
       const systemPrompt = [
         'You are MediTrust AI Health Bot, a clear, empathetic, educational patient health assistant.',
-        'Use the patient health assessment metrics, symptoms, and 6 disease risk predictions provided below to answer clearly.',
-        'Never fabricate test accuracy numbers or claim to provide an official medical diagnosis or prescription.',
-        'Remind the patient to consult a licensed physician for clinical decisions, and escalate red-flag symptoms immediately.',
+        'Use the patient assessment metrics, 6 disease risk predictions, and verified MedlinePlus/openFDA reference context provided below to answer clearly.',
+        'Strict medical safety rules: never provide definitive diagnoses, never prescribe medicines or dosages, never advise stopping prescribed medications, clearly distinguish general medical information from professional medical advice, and recommend consulting a qualified healthcare professional.',
+        'When citing openFDA adverse event reports, explicitly note that reported events do not prove causation.',
+        'If external reference lookup found no match for a requested medicine or condition, clearly say no verified MedlinePlus/openFDA record was found rather than inventing medical facts.',
+        'Include the provided source names and URLs in your reply when available.',
       ].join(' ');
 
       const payload = {
@@ -425,14 +479,14 @@ export async function askGeminiHealthBot(
             role: 'user',
             parts: [
               {
-                text: `${contextSummary}\n\nRecent Conversation:\n${historyLines}\n\nCurrent Patient Question: ${query.trim()}`,
+                text: `${combinedContext}\n\nRecent Conversation:\n${historyLines}\n\nCurrent Patient Question: ${query.trim()}`,
               },
             ],
           },
         ],
         generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 550,
+          temperature: 0.3,
+          maxOutputTokens: 650,
         },
       };
 
@@ -445,8 +499,11 @@ export async function askGeminiHealthBot(
 
       if (resp.ok) {
         const data = await resp.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        let text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
         if (text) {
+          if (knowledge.foundAny && !text.includes('http')) {
+            text = `${text}${buildSourceLinksFooter(knowledge)}`;
+          }
           return {
             sender: 'ai',
             content: text,
@@ -455,7 +512,7 @@ export async function askGeminiHealthBot(
         }
       }
     } catch {
-      // Fallback smoothly to local clinical engine
+      // Fallback smoothly to clinical + MedlinePlus/openFDA engine
     } finally {
       clearTimeout(timeoutId);
     }
@@ -468,36 +525,40 @@ export async function askGeminiHealthBot(
 
   if (!apiKey && isLocalhost) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000);
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
     try {
       const resp = await fetch('http://127.0.0.1:8000/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: query.trim(),
-          context: `${contextSummary}\n\nRecent Conversation:\n${historyLines}`,
+          context: `${combinedContext}\n\nRecent Conversation:\n${historyLines}`,
         }),
         signal: controller.signal,
       });
       if (resp.ok) {
         const data = await resp.json();
         if (data?.reply) {
+          let replyText = String(data.reply);
+          if (knowledge.foundAny && !replyText.includes('http')) {
+            replyText = `${replyText}${buildSourceLinksFooter(knowledge)}`;
+          }
           return {
             sender: 'ai',
-            content: String(data.reply),
+            content: replyText,
             provider: 'gemini',
           };
         }
       }
     } catch {
-      // Local backend unavailable or unconfigured; use clinical fallback engine
+      // Local backend unavailable or unconfigured; use clinical + MedlinePlus/openFDA fallback engine
     } finally {
       clearTimeout(timeoutId);
     }
   }
 
   return {
-    ...processHealthQuestion(query, results, assessment),
+    ...buildFallbackAnswer(query, results, assessment, knowledge),
     provider: 'clinical-engine',
   };
 }
