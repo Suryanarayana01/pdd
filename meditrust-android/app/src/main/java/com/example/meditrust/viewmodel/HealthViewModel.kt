@@ -72,10 +72,23 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun mapRisk(obj: JSONObject?, defaultConf: Int): RiskPrediction {
+        val missingArr = obj?.optJSONArray("missingMeasurements")
+        val missingList = mutableListOf<String>()
+        if (missingArr != null) {
+            for (i in 0 until missingArr.length()) {
+                val m = missingArr.optString(i, "")
+                if (m.isNotBlank()) missingList.add(m)
+            }
+        }
         return RiskPrediction(
             riskPercentage = obj?.optInt("riskPercentage", 15) ?: 15,
             riskLevel = obj?.optString("riskLevel", "Low") ?: "Low",
             confidenceScore = obj?.optInt("confidenceScore", defaultConf) ?: defaultConf,
+            predictionMethod = obj?.optString("predictionMethod", "") ?: "",
+            isExperimental = obj?.optBoolean("isExperimental", true) ?: true,
+            insufficientDataForReliableScreening = obj?.optBoolean("insufficientDataForReliableScreening", false) ?: false,
+            missingMeasurements = missingList,
+            clinicalLimitations = obj?.optString("clinicalLimitations", "") ?: "",
             primaryInsight = obj?.optString("primaryInsight", "") ?: "",
             contributingFactors = parseFactors(obj?.optJSONArray("contributingFactors")),
             recommendation = obj?.optString("recommendation", "") ?: ""
@@ -86,6 +99,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         put("riskPercentage", r.riskPercentage)
         put("riskLevel", r.riskLevel)
         put("confidenceScore", r.confidenceScore)
+        if (r.predictionMethod.isNotBlank()) put("predictionMethod", r.predictionMethod)
+        put("isExperimental", r.isExperimental)
+        put("insufficientDataForReliableScreening", r.insufficientDataForReliableScreening)
+        if (r.missingMeasurements.isNotEmpty()) put("missingMeasurements", JSONArray(r.missingMeasurements))
+        if (r.clinicalLimitations.isNotBlank()) put("clinicalLimitations", r.clinicalLimitations)
         put("primaryInsight", r.primaryInsight)
         put("recommendation", r.recommendation)
         put("contributingFactors", JSONArray().apply {
@@ -107,8 +125,10 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         data: AssessmentData,
         results: PredictionResults
     ): JSONObject {
+        val clinicalObj = data.clinicalDetailsToJson()
         val predObj = JSONObject().apply {
             put("dateGenerated", results.dateGenerated)
+            put("_clinicalDetails", clinicalObj)
             put("diabetes", riskToJson(results.diabetes))
             put("hypertension", riskToJson(results.hypertension))
             put("heartDisease", riskToJson(results.heartDisease))
@@ -129,6 +149,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             put("smoking_status", data.smokingStatus)
             put("exercise_frequency", data.exerciseFrequency)
             put("symptoms", JSONArray(data.symptoms))
+            put("clinical_details", clinicalObj)
             put("prediction", predObj)
             put("date_generated", results.dateGenerated)
             put("created_at", nowIso)
@@ -183,6 +204,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                         if (s.isNotBlank()) parsedSymptoms.add(s)
                     }
                 }
+                val clinObj = row.optJSONObject("clinical_details") ?: predObj?.optJSONObject("_clinicalDetails")
                 latestAssessment = AssessmentData(
                     age = row.optString("age", ""),
                     gender = row.optString("gender", ""),
@@ -193,7 +215,22 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                     heartRate = row.optString("heart_rate", ""),
                     smokingStatus = row.optString("smoking_status", "Never").ifBlank { "Never" },
                     exerciseFrequency = row.optString("exercise_frequency", "Weekly").ifBlank { "Weekly" },
-                    symptoms = parsedSymptoms
+                    symptoms = parsedSymptoms,
+                    glucoseType = clinObj?.optString("glucoseType", "Fasting")?.ifBlank { "Fasting" } ?: "Fasting",
+                    familyHistory = clinObj?.optString("familyHistory", "") ?: "",
+                    totalCholesterol = clinObj?.optString("totalCholesterol", "") ?: "",
+                    hdlCholesterol = clinObj?.optString("hdlCholesterol", "") ?: "",
+                    ldlCholesterol = clinObj?.optString("ldlCholesterol", "") ?: "",
+                    hba1c = clinObj?.optString("hba1c", "") ?: "",
+                    serumCreatinine = clinObj?.optString("serumCreatinine", "") ?: "",
+                    egfr = clinObj?.optString("egfr", "") ?: "",
+                    uacr = clinObj?.optString("uacr", "") ?: "",
+                    spo2 = clinObj?.optString("spo2", "") ?: "",
+                    previousMedicalHistory = clinObj?.optString("previousMedicalHistory", "") ?: "",
+                    medicationHistory = clinObj?.optString("medicationHistory", "") ?: "",
+                    strokeTiaHistory = clinObj?.optBoolean("strokeTiaHistory", false) ?: false,
+                    atrialFibrillationHistory = clinObj?.optBoolean("atrialFibrillationHistory", false) ?: false,
+                    respiratoryHistory = clinObj?.optString("respiratoryHistory", "") ?: ""
                 )
                 lastSubmittedRecordId = row.optString("id", "").ifBlank { lastSubmittedRecordId }
             }

@@ -2,12 +2,61 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend } from 'recharts';
 import { useHealthContext } from '../context/HealthContext';
-import type { RiskPrediction } from '../context/HealthContext';
-import { Droplet, Activity, Heart, Brain, ShieldCheck, Wind, ShieldAlert, Award, UserCheck, Check } from 'lucide-react';
+import type { AssessmentData, RiskPrediction } from '../context/HealthContext';
+import { Droplet, Activity, Heart, Brain, ShieldCheck, Wind, ShieldAlert, Award, UserCheck, AlertTriangle, Info, TrendingUp } from 'lucide-react';
 import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
+import { EXPERIMENTAL_ML_BENCHMARKS, computeBmi, parseBloodPressureSafe, toOptionalNumber } from '../utils/clinicalEvaluation';
+
+const buildComparisonChanges = (
+  category: DiseaseKey,
+  currentData: AssessmentData,
+  currentPred: RiskPrediction,
+  prevData?: AssessmentData,
+  prevPred?: RiskPrediction
+): string[] => {
+  if (!prevData || !prevPred) return [];
+  const notes: string[] = [];
+  const deltaRisk = currentPred.riskPercentage - prevPred.riskPercentage;
+  if (deltaRisk !== 0) {
+    notes.push(
+      `Estimated ${category} score ${deltaRisk > 0 ? 'increased' : 'decreased'} by ${Math.abs(deltaRisk)} percentage points (from ${prevPred.riskPercentage}% to ${currentPred.riskPercentage}%).`
+    );
+  } else {
+    notes.push(`Estimated ${category} score remained unchanged at ${currentPred.riskPercentage}%.`);
+  }
+
+  const curBmi = computeBmi(currentData.height, currentData.weight);
+  const oldBmi = computeBmi(prevData.height, prevData.weight);
+  if (curBmi !== null && oldBmi !== null && curBmi !== oldBmi) {
+    notes.push(`BMI shifted from ${oldBmi.toFixed(1)} to ${curBmi.toFixed(1)} kg/m².`);
+  }
+
+  const curSugar = toOptionalNumber(currentData.bloodSugar);
+  const oldSugar = toOptionalNumber(prevData.bloodSugar);
+  if (curSugar !== null && oldSugar !== null && curSugar !== oldSugar) {
+    notes.push(`Blood sugar changed from ${oldSugar} to ${curSugar} mg/dL.`);
+  }
+
+  const curBp = parseBloodPressureSafe(currentData.bloodPressure);
+  const oldBp = parseBloodPressureSafe(prevData.bloodPressure);
+  if (curBp.sys !== null && oldBp.sys !== null && (curBp.sys !== oldBp.sys || curBp.dia !== oldBp.dia)) {
+    notes.push(`Blood pressure changed from ${prevData.bloodPressure} to ${currentData.bloodPressure} mmHg.`);
+  }
+
+  if (currentData.smokingStatus !== prevData.smokingStatus) {
+    notes.push(`Smoking status updated from ${prevData.smokingStatus} to ${currentData.smokingStatus}.`);
+  }
+  if (currentData.exerciseFrequency !== prevData.exerciseFrequency) {
+    notes.push(`Exercise frequency changed from ${prevData.exerciseFrequency} to ${currentData.exerciseFrequency}.`);
+  }
+  if (currentData.symptoms.length !== prevData.symptoms.length) {
+    notes.push(`Reported symptom count changed from ${prevData.symptoms.length} to ${currentData.symptoms.length}.`);
+  }
+  return notes;
+};
 
 export default function ExplainableAI() {
-  const { predictionResults, assessmentData } = useHealthContext();
+  const { predictionResults, assessmentData, assessmentRecords, activeRecord } = useHealthContext();
   const [activeCategory, setActiveCategory] = useState<DiseaseKey>('heartDisease');
   const [activeTab, setActiveTab] = useState<'importance' | 'bias' | 'accuracy' | 'privacy'>('importance');
 
@@ -101,10 +150,39 @@ export default function ExplainableAI() {
     return <Navigate to="/assessment" />;
   }
 
-  const diseaseEntries = getAllDiseaseEntries(predictionResults, assessmentData);
+  const safeAssessmentData: AssessmentData = assessmentData || {
+    age: '',
+    gender: '',
+    height: '',
+    weight: '',
+    bloodPressure: '',
+    bloodSugar: '',
+    heartRate: '',
+    smokingStatus: 'Never',
+    exerciseFrequency: 'Weekly',
+    symptoms: [],
+  };
+  const diseaseEntries = getAllDiseaseEntries(predictionResults, assessmentData ?? undefined);
   const activeEntry = diseaseEntries.find(e => e.key === activeCategory) || diseaseEntries[0];
   const currentPrediction: RiskPrediction = activeEntry.prediction;
-  
+
+  // Previous assessment comparison (when 2+ historical assessments exist)
+  const currentRecordIndex = activeRecord ? assessmentRecords.findIndex(r => r.id === activeRecord.id) : 0;
+  const previousRecord =
+    currentRecordIndex >= 0 && currentRecordIndex + 1 < assessmentRecords.length
+      ? assessmentRecords[currentRecordIndex + 1]
+      : undefined;
+  const prevPrediction: RiskPrediction | undefined = previousRecord
+    ? ((previousRecord.predictionResults as unknown as Record<string, RiskPrediction | undefined>)[activeCategory])
+    : undefined;
+  const comparisonNotes = buildComparisonChanges(
+    activeCategory,
+    safeAssessmentData,
+    currentPrediction,
+    previousRecord?.assessmentData,
+    prevPrediction
+  );
+
   // Sort factors by absolute weight for the chart
   const chartData = [...currentPrediction.contributingFactors].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
 
@@ -121,21 +199,38 @@ export default function ExplainableAI() {
 
   const getCategoryName = () => activeEntry.title;
 
-  // Mock data for Bias Detection Analysis
-  const biasData = [
-    { subgroup: 'Age < 40', ratio: 0.98, parity: 'Passed' },
-    { subgroup: 'Age 40-60', ratio: 1.01, parity: 'Passed' },
-    { subgroup: 'Age > 60', ratio: 0.97, parity: 'Passed' },
-    { subgroup: 'Female', ratio: 0.99, parity: 'Passed' },
-    { subgroup: 'Male', ratio: 1.02, parity: 'Passed' }
-  ];
-
-  // Mock data for AI vs Clinician Consensus Accuracy
-  const accuracyData = [
-    { metric: 'Sensitivity', AI: 94, Clinician: 91 },
-    { metric: 'Specificity', AI: 89, Clinician: 93 },
-    { metric: 'Precision', AI: 91, Clinician: 95 },
-    { metric: 'F1 Score', AI: 92, Clinician: 92 }
+  // Honest synthetic held-out validation metrics (from meditrust-ai/ml/evaluation/*_metrics.json, n=300 test split)
+  const mlValidationChartData = [
+    {
+      metric: 'Accuracy',
+      Diabetes: Math.round(EXPERIMENTAL_ML_BENCHMARKS.diabetes.accuracy * 100),
+      Hypertension: Math.round(EXPERIMENTAL_ML_BENCHMARKS.hypertension.accuracy * 100),
+      'Heart Disease': Math.round(EXPERIMENTAL_ML_BENCHMARKS.heartDisease.accuracy * 100),
+    },
+    {
+      metric: 'Precision',
+      Diabetes: Math.round(EXPERIMENTAL_ML_BENCHMARKS.diabetes.precision * 100),
+      Hypertension: Math.round(EXPERIMENTAL_ML_BENCHMARKS.hypertension.precision * 100),
+      'Heart Disease': Math.round(EXPERIMENTAL_ML_BENCHMARKS.heartDisease.precision * 100),
+    },
+    {
+      metric: 'Recall',
+      Diabetes: Math.round(EXPERIMENTAL_ML_BENCHMARKS.diabetes.recall * 100),
+      Hypertension: Math.round(EXPERIMENTAL_ML_BENCHMARKS.hypertension.recall * 100),
+      'Heart Disease': Math.round(EXPERIMENTAL_ML_BENCHMARKS.heartDisease.recall * 100),
+    },
+    {
+      metric: 'F1 Score',
+      Diabetes: Math.round(EXPERIMENTAL_ML_BENCHMARKS.diabetes.f1_score * 100),
+      Hypertension: Math.round(EXPERIMENTAL_ML_BENCHMARKS.hypertension.f1_score * 100),
+      'Heart Disease': Math.round(EXPERIMENTAL_ML_BENCHMARKS.heartDisease.f1_score * 100),
+    },
+    {
+      metric: 'ROC-AUC',
+      Diabetes: Math.round(EXPERIMENTAL_ML_BENCHMARKS.diabetes.roc_auc * 100),
+      Hypertension: Math.round(EXPERIMENTAL_ML_BENCHMARKS.hypertension.roc_auc * 100),
+      'Heart Disease': Math.round(EXPERIMENTAL_ML_BENCHMARKS.heartDisease.roc_auc * 100),
+    },
   ];
 
   return (
@@ -184,7 +279,7 @@ export default function ExplainableAI() {
             activeTab === 'bias' ? 'border-teal-600 text-teal-600' : 'border-transparent text-slate-400 hover:text-slate-600'
           }`}
         >
-          Bias & Fairness Detection
+          Limitations &amp; Missing Data
         </button>
         <button
           onClick={() => setActiveTab('accuracy')}
@@ -192,7 +287,7 @@ export default function ExplainableAI() {
             activeTab === 'accuracy' ? 'border-teal-600 text-teal-600' : 'border-transparent text-slate-400 hover:text-slate-600'
           }`}
         >
-          AI vs. Clinician Consensus
+          Model Validation Metrics
         </button>
         <button
           onClick={() => setActiveTab('privacy')}
@@ -216,8 +311,8 @@ export default function ExplainableAI() {
                 {getCategoryName()}
               </span>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed mb-8">
-              This chart visualizes the exact mathematical weights assigned to your inputs by the AI model. Positive values increased your risk score, while negative values decreased it.
+            <p className="text-xs text-slate-600 leading-relaxed mb-6">
+              This chart visualizes exact TreeSHAP values (when served by the Python ML backend) or weighted screening points assigned to your inputs. Positive values raise estimated risk; negative values are protective. Feature importance does not prove medical causation.
             </p>
             
             <div className="flex-grow min-h-[300px]">
@@ -238,18 +333,53 @@ export default function ExplainableAI() {
           </div>
 
           <div className="space-y-6">
-            <div className="bg-teal-50 border border-teal-100 p-6 rounded-2xl">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-bold text-teal-900 text-lg">AI Confidence Metric</h3>
-                <span className="font-bold text-teal-700 text-xl">{currentPrediction.confidenceScore}%</span>
+            <div className="bg-teal-50 border border-teal-100 p-6 rounded-2xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 block">Prediction Methodology</span>
+                  <h3 className="font-bold text-teal-950 text-base">
+                    {currentPrediction.predictionMethod || (currentPrediction.confidenceScore > 0 ? 'Experimental ML Model' : 'Rule-Based Screening Score')}
+                  </h3>
+                </div>
+                <div className="text-right">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                    {currentPrediction.confidenceScore > 0 ? 'Synthetic Test Accuracy' : 'Validation Mode'}
+                  </span>
+                  <span className="font-bold text-teal-800 text-lg">
+                    {currentPrediction.confidenceScore > 0 ? `${currentPrediction.confidenceScore}%` : 'Guideline Rules'}
+                  </span>
+                </div>
               </div>
-              <div className="flex-1 bg-teal-200 rounded-full h-3 mb-3 overflow-hidden">
-                <div className="bg-teal-600 h-3 rounded-full transition-all duration-1000" style={{ width: `${currentPrediction.confidenceScore}%` }}></div>
-              </div>
-              <p className="text-xs text-teal-800 font-medium">
-                The model has {currentPrediction.confidenceScore > 90 ? 'very high' : 'high'} confidence in this specific prediction based on analyzing matching cohorts in our medical database.
+
+              {currentPrediction.confidenceScore > 0 && (
+                <div className="flex-1 bg-teal-200 rounded-full h-2.5 overflow-hidden">
+                  <div className="bg-teal-600 h-2.5 rounded-full transition-all duration-700" style={{ width: `${currentPrediction.confidenceScore}%` }}></div>
+                </div>
+              )}
+
+              <p className="text-xs text-teal-900 leading-relaxed">
+                {currentPrediction.clinicalLimitations || 'Disease risk probability and model test accuracy are distinct concepts. This tool is experimental and does not provide clinical diagnoses.'}
               </p>
+
+              {currentPrediction.missingMeasurements && currentPrediction.missingMeasurements.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                  <strong>Missing Clinical Measurements:</strong> {currentPrediction.missingMeasurements.join(', ')}
+                </div>
+              )}
             </div>
+
+            {comparisonNotes.length > 0 && (
+              <div className="glass-card p-5 rounded-2xl border border-slate-200 bg-white">
+                <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-2">
+                  <TrendingUp size={14} className="text-teal-600" /> Change vs. Previous Assessment ({previousRecord?.dateFormatted})
+                </h3>
+                <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">
+                  {comparisonNotes.map((note, idx) => (
+                    <li key={idx}>{note}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider px-2">Personalized Factor Explanations</h3>
             
@@ -314,48 +444,45 @@ export default function ExplainableAI() {
         <div className="grid lg:grid-cols-2 gap-8">
           <div className="glass-card p-8 rounded-2xl">
             <h2 className="text-xl font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <ShieldAlert className="text-teal-600 animate-pulse" /> Demographic Parity Check
+              <AlertTriangle className="text-amber-600" /> Missing Clinical Data &amp; Gaps ({getCategoryName()})
             </h2>
-            <p className="text-xs text-slate-500 leading-relaxed mb-6 font-medium">
-              We monitor model fairness ratios across age brackets and genders. A fairness ratio between 0.80 and 1.25 demonstrates absence of algorithmic bias.
+            <p className="text-xs text-slate-500 leading-relaxed mb-5 font-medium">
+              Missing laboratory biomarkers are never filled with assumed healthy defaults. Providing optional labs improves clinical context while keeping missing measurements transparent.
             </p>
-
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={biasData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="subgroup" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 650 }} />
-                  <YAxis domain={[0, 1.5]} tick={{ fill: '#64748b', fontSize: 10 }} />
-                  <Tooltip />
-                  <Bar dataKey="ratio" fill="#0d9488" radius={[4, 4, 0, 0]} barSize={36}>
-                    {biasData.map((_, idx) => (
-                      <Cell key={idx} fill="#14b8a6" />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            {currentPrediction.missingMeasurements && currentPrediction.missingMeasurements.length > 0 ? (
+              <ul className="space-y-2.5 text-xs">
+                {currentPrediction.missingMeasurements.map((m, idx) => (
+                  <li key={idx} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold flex items-center gap-2">
+                    <Info size={14} className="text-amber-600 shrink-0" /> {m} — Not provided in current assessment
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                All key optional parameters evaluated for {getCategoryName()} were supplied in this assessment.
+              </div>
+            )}
           </div>
 
-          <div className="glass-card p-8 rounded-2xl flex flex-col justify-between">
+          <div className="glass-card p-8 rounded-2xl flex flex-col justify-between space-y-4">
             <div>
-              <h3 className="text-lg font-bold text-slate-900 mb-4">Subgroup Fairness Metrics</h3>
-              <div className="space-y-4">
-                {biasData.map((b, idx) => (
-                  <div key={idx} className="p-4 border border-slate-100 rounded-2xl bg-slate-50/50 flex justify-between items-center">
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-sm">{b.subgroup}</h4>
-                      <p className="text-[10px] text-slate-400 font-medium">Parity check ratio: {b.ratio}</p>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-3 py-1 rounded-full flex items-center gap-1">
-                      <Check size={12} /> {b.parity}
-                    </span>
-                  </div>
-                ))}
+              <h3 className="text-lg font-bold text-slate-900 mb-3 flex items-center gap-2">
+                <ShieldAlert className="text-teal-600" /> Known Model &amp; Demographic Limitations
+              </h3>
+              <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+                <div className="p-3.5 border border-slate-200 rounded-xl bg-slate-50">
+                  <strong className="text-slate-900 block mb-1">Synthetic Training Cohort Scope</strong>
+                  The 3 ML models (Diabetes, Hypertension, Heart Disease) were trained on 1,500 synthetic records (60/20/20 Train/Calibration/Test split) and have not undergone multi-center external clinical validation.
+                </div>
+                <div className="p-3.5 border border-slate-200 rounded-xl bg-slate-50">
+                  <strong className="text-slate-900 block mb-1">Demographic Representation Disclosure</strong>
+                  Demographic parity is not clinically verified on real patient populations. Gender values outside binary Female/Male default to baseline encoding in the synthetic feature matrix.
+                </div>
+                <div className="p-3.5 border border-slate-200 rounded-xl bg-slate-50">
+                  <strong className="text-slate-900 block mb-1">Guideline vs. ML Separation</strong>
+                  Stroke, Kidney Disease, and Respiratory Illness rely on rule-based guideline screening rather than fitted ML probabilities. A single reading does not establish diagnosis.
+                </div>
               </div>
-            </div>
-            <div className="p-4 bg-teal-50/30 border border-teal-100 text-teal-800 rounded-xl text-xs mt-6 font-medium">
-              💡 <strong>Model Audit:</strong> Last audited on 2026-08-28. Disparate impact checks indicate 100% adherence to fairness thresholds.
             </div>
           </div>
         </div>
@@ -365,22 +492,23 @@ export default function ExplainableAI() {
         <div className="grid lg:grid-cols-2 gap-8">
           <div className="glass-card p-8 rounded-2xl">
             <h2 className="text-xl font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <Award className="text-teal-600" /> Accuracy & Diagnostic Benchmarks
+              <Award className="text-teal-600" /> Held-Out Synthetic Test Set Validation (n=300)
             </h2>
             <p className="text-xs text-slate-500 leading-relaxed mb-6 font-medium">
-              Comparison between the standalone AI predictive outputs and subsequent diagnoses confirmed during clinician consensus boards.
+              Actual post-calibration metrics measured on an isolated 20% test split (300 synthetic samples) with Platt Sigmoid calibration. Experimental benchmark only.
             </p>
 
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={accuracyData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                <BarChart data={mlValidationChartData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="metric" tick={{ fill: '#64748b', fontSize: 10, fontWeight: 650 }} />
                   <YAxis domain={[0, 100]} tick={{ fill: '#64748b', fontSize: 10 }} />
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: 11, fontWeight: 'bold' }} />
-                  <Bar dataKey="AI" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Clinician" fill="#14b8a6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Diabetes" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Hypertension" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Heart Disease" fill="#e11d48" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -388,26 +516,33 @@ export default function ExplainableAI() {
 
           <div className="glass-card p-8 rounded-2xl flex flex-col justify-between">
             <div>
-              <h3 className="text-lg font-bold text-slate-900 mb-4">Consensus Statistics</h3>
-              <div className="space-y-4">
-                <div className="flex gap-4 items-start pb-4 border-b border-slate-100">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs shrink-0">94%</div>
+              <h3 className="text-lg font-bold text-slate-900 mb-4">Calibration &amp; Brier Scores</h3>
+              <div className="space-y-3 text-xs">
+                <div className="p-3.5 border border-slate-100 rounded-xl bg-slate-50 flex justify-between items-center">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">High Sensitivity</h4>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">Minimizes false negatives, alerting users to seek clinical evaluations early.</p>
+                    <strong className="text-slate-900 block">Diabetes (Calibrated RF + TreeSHAP)</strong>
+                    <span className="text-slate-500">ROC-AUC: {EXPERIMENTAL_ML_BENCHMARKS.diabetes.roc_auc} | Brier: {EXPERIMENTAL_ML_BENCHMARKS.diabetes.brier_score_calibrated}</span>
                   </div>
+                  <span className="font-bold text-teal-700">Acc 74.0%</span>
                 </div>
-                <div className="flex gap-4 items-start pb-4 border-b border-slate-100">
-                  <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center font-bold text-xs shrink-0">93%</div>
+                <div className="p-3.5 border border-slate-100 rounded-xl bg-slate-50 flex justify-between items-center">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Clinician Agreement</h4>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">Our models demonstrate a 93% specific match with diagnoses issued by specialists.</p>
+                    <strong className="text-slate-900 block">Hypertension (Calibrated RF + TreeSHAP)</strong>
+                    <span className="text-slate-500">ROC-AUC: {EXPERIMENTAL_ML_BENCHMARKS.hypertension.roc_auc} | Brier: {EXPERIMENTAL_ML_BENCHMARKS.hypertension.brier_score_calibrated}</span>
                   </div>
+                  <span className="font-bold text-amber-700">Acc 70.7%</span>
+                </div>
+                <div className="p-3.5 border border-slate-100 rounded-xl bg-slate-50 flex justify-between items-center">
+                  <div>
+                    <strong className="text-slate-900 block">Heart Disease (Calibrated RF + TreeSHAP)</strong>
+                    <span className="text-slate-500">ROC-AUC: {EXPERIMENTAL_ML_BENCHMARKS.heartDisease.roc_auc} | Brier: {EXPERIMENTAL_ML_BENCHMARKS.heartDisease.brier_score_calibrated}</span>
+                  </div>
+                  <span className="font-bold text-rose-700">Acc 67.0%</span>
                 </div>
               </div>
             </div>
-            <div className="p-4 bg-sky-50 border border-sky-100 text-sky-800 rounded-xl text-xs font-medium mt-6">
-              📊 <strong>Benchmark Details:</strong> Based on clinical trials comparing 5,000 cases of cardiovascular and metabolic predictions.
+            <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-medium mt-6">
+              <strong>Important Notice:</strong> Stroke, Kidney Disease, and Respiratory Illness currently use transparent clinical guideline/rule-based heuristics and do not report synthetic ML test accuracy.
             </div>
           </div>
         </div>

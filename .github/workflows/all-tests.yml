@@ -61,7 +61,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Python ML & API Dependencies
-        run: pip install --no-cache-dir fastapi uvicorn joblib pandas scikit-learn numpy
+        run: pip install --no-cache-dir fastapi uvicorn joblib pandas scikit-learn numpy shap
 
       - name: Run ML Inference Unit Tests
         run: python -m unittest meditrust-ai/ml/test_inference.py

@@ -548,67 +548,133 @@ private fun buildPdfDocument(context: Context, report: PredictionResults, assess
     yPos += 20f
 
     // 1. Patient Information
-    drawWrapped("Patient Identification & Demographics:", 12f, "#0F172A", bold = true, lineHeight = 18f)
-    drawWrapped("Name: $patientName  |  Email: $patientEmail", 9.5f, "#334155", bold = false, lineHeight = 15f)
-
-    if (assessment != null) {
-        val h = assessment.height.toDoubleOrNull() ?: 170.0
-        val w = assessment.weight.toDoubleOrNull() ?: 70.0
-        val bmi = if (h > 0) String.format(java.util.Locale.US, "%.1f", w / Math.pow(h / 100.0, 2.0)) else "22.0"
-
-        drawWrapped(
-            "Age: ${assessment.age} Years  |  Gender: ${assessment.gender}  |  Height: ${assessment.height} cm  |  Weight: ${assessment.weight} kg  |  BMI: $bmi kg/m²",
-            9.5f,
-            "#334155",
-            lineHeight = 18f
-        )
-
-        drawWrapped("Clinical Measurements & Lifestyle Factors:", 12f, "#0F172A", bold = true, lineHeight = 18f)
-        drawWrapped(
-            "Blood Pressure: ${assessment.bloodPressure} mmHg  |  Blood Sugar: ${assessment.bloodSugar} mg/dL  |  Heart Rate: ${assessment.heartRate} bpm",
-            9.5f,
-            "#334155",
-            lineHeight = 15f
-        )
-        drawWrapped(
-            "Smoking Status: ${assessment.smokingStatus}  |  Exercise Frequency: ${assessment.exerciseFrequency}",
-            9.5f,
-            "#334155",
-            lineHeight = 15f
-        )
-        if (assessment.symptoms.isNotEmpty()) {
-            drawWrapped(
-                "Reported Somatic Symptoms: ${assessment.symptoms.joinToString(", ")}",
-                9.5f,
-                "#334155",
-                lineHeight = 16f
-            )
-        }
+    val evalObj = com.example.meditrust.utils.ClinicalEvaluation
+    val emergency = assessment?.let { evalObj.evaluateEmergencyRedFlags(it) }
+    if (emergency?.isEmergency == true) {
+        drawWrapped("PRIORITY EMERGENCY WARNING — CALL ${emergency.emergencyNumber} (INDIA)", 11.5f, "#DC2626", bold = true, lineHeight = 16f)
+        drawWrapped(emergency.message, 9f, "#991B1B", bold = false, lineHeight = 13.5f)
+        drawWrapped("Triggers: ${emergency.alerts.joinToString(" | ")}", 9f, "#991B1B", bold = true, lineHeight = 15f)
         yPos += 6f
     }
 
-    // 3. AI Risk Predictions
-    drawWrapped("AI Predicted Health Risk Analysis & Model Confidence:", 12f, "#0F172A", bold = true, lineHeight = 18f)
+    // 1. Patient Information
+    drawWrapped("1. Patient Identification, Demographics & BMI Classification:", 11.5f, "#0F172A", bold = true, lineHeight = 17f)
+    drawWrapped("Name: $patientName  |  Email: $patientEmail", 9.5f, "#334155", bold = false, lineHeight = 14f)
+
+    if (assessment != null) {
+        val vitals = evalObj.buildVitalInterpretations(assessment)
+        val bmiVal = vitals.bmiClassification.bmi?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "N/A"
+        fun fmtOpt(raw: String, unit: String): String =
+            evalObj.parseOptionalDouble(raw)?.let { "$it $unit" } ?: "Not Provided"
+
+        drawWrapped(
+            "Age: ${assessment.age} Yrs  |  Gender: ${assessment.gender}  |  Height: ${assessment.height} cm  |  Weight: ${assessment.weight} kg  |  BMI: $bmiVal kg/m2 (${vitals.bmiClassification.category})",
+            9.5f,
+            "#334155",
+            lineHeight = 14f
+        )
+        drawWrapped(
+            "BMI Note (${vitals.bmiClassification.source}): ${vitals.bmiClassification.note}",
+            8.5f,
+            "#64748B",
+            lineHeight = 14f
+        )
+
+        yPos += 4f
+        drawWrapped("2. Vital Signs, Lifestyle & Guideline Interpretations:", 11.5f, "#0F172A", bold = true, lineHeight = 17f)
+        drawWrapped(
+            "Blood Pressure: ${assessment.bloodPressure} mmHg (${vitals.bloodPressure.category})  |  ${vitals.glucose.glucoseType} Sugar: ${assessment.bloodSugar} mg/dL (${vitals.glucose.category})",
+            9.5f,
+            "#334155",
+            lineHeight = 14f
+        )
+        drawWrapped(
+            "Heart Rate: ${assessment.heartRate} bpm (${vitals.heartRate.category})  |  Smoking: ${assessment.smokingStatus}  |  Exercise: ${assessment.exerciseFrequency}",
+            9.5f,
+            "#334155",
+            lineHeight = 14f
+        )
+        drawWrapped(
+            "BP Reason (${vitals.bloodPressure.guideline}): SYS ${vitals.bloodPressure.systolicStatus}, DIA ${vitals.bloodPressure.diastolicStatus}. ${vitals.bloodPressure.reason} ${vitals.bloodPressure.repeatAdvice}",
+            8.5f,
+            "#475569",
+            lineHeight = 12.5f
+        )
+        drawWrapped(
+            "Glucose Ref (ADA): ${vitals.glucose.referenceRange}. HbA1c: ${vitals.glucose.hba1cCategory}. ${vitals.glucose.note}",
+            8.5f,
+            "#475569",
+            lineHeight = 12.5f
+        )
+        if (assessment.symptoms.isNotEmpty()) {
+            drawWrapped(
+                "Reported Symptoms: ${assessment.symptoms.joinToString(", ")}",
+                9.5f,
+                "#334155",
+                lineHeight = 14f
+            )
+        }
+
+        yPos += 4f
+        drawWrapped("3. Optional Lab & History Parameters (Missing Shown As Not Provided):", 11.5f, "#0F172A", bold = true, lineHeight = 17f)
+        drawWrapped(
+            "Cholesterol (Total/HDL/LDL): ${fmtOpt(assessment.totalCholesterol, "mg/dL")} / ${fmtOpt(assessment.hdlCholesterol, "mg/dL")} / ${fmtOpt(assessment.ldlCholesterol, "mg/dL")}  |  HbA1c: ${fmtOpt(assessment.hba1c, "%")}  |  SpO2: ${fmtOpt(assessment.spo2, "%")}",
+            8.5f,
+            "#334155",
+            lineHeight = 13f
+        )
+        drawWrapped(
+            "Creatinine: ${fmtOpt(assessment.serumCreatinine, "mg/dL")}  |  eGFR: ${fmtOpt(assessment.egfr, "mL/min/1.73m2")}  |  UACR: ${fmtOpt(assessment.uacr, "mg/g")}  |  Stroke/TIA: ${if (assessment.strokeTiaHistory) "Yes" else "No/Unreported"}  |  AFib: ${if (assessment.atrialFibrillationHistory) "Yes" else "No/Unreported"}",
+            8.5f,
+            "#334155",
+            lineHeight = 13f
+        )
+        val histParts = listOfNotNull(
+            assessment.familyHistory.takeIf { it.isNotBlank() }?.let { "Family: $it" },
+            assessment.previousMedicalHistory.takeIf { it.isNotBlank() }?.let { "Medical: $it" },
+            assessment.medicationHistory.takeIf { it.isNotBlank() }?.let { "Meds: $it" },
+            assessment.respiratoryHistory.takeIf { it.isNotBlank() }?.let { "Respiratory: $it" }
+        )
+        drawWrapped(
+            if (histParts.isNotEmpty()) histParts.joinToString("  |  ") else "History/Medications: Not Provided",
+            8.5f,
+            "#475569",
+            lineHeight = 14f
+        )
+        yPos += 6f
+    }
+
+    // 4. AI Risk Predictions
+    drawWrapped("4. Six-Condition Risk Screening, Methodology & Explainable Factors:", 11.5f, "#0F172A", bold = true, lineHeight = 17f)
 
     fun drawCondition(title: String, risk: RiskPrediction) {
-        ensureSpace(48f)
-        val basisText = if (risk.confidenceScore > 0) "Model Confidence: ${risk.confidenceScore}%" else "Clinical Guideline Estimate"
+        ensureSpace(58f)
+        val methodText = risk.predictionMethod.ifBlank {
+            if (risk.confidenceScore > 0) "Experimental ML Model" else "Rule-Based Screening Score"
+        }
+        val valText = if (risk.confidenceScore > 0) "Synthetic Test Acc: ${risk.confidenceScore}%" else "Non-ML Score"
         drawWrapped(
-            "$title: ${risk.riskPercentage}% (${risk.riskLevel} Risk) — $basisText",
-            10.5f,
+            "$title: ${risk.riskPercentage}% (${risk.riskLevel} Risk) — $methodText | $valText",
+            10f,
             "#0F172A",
             bold = true,
-            lineHeight = 15f
+            lineHeight = 14.5f
         )
-        drawWrapped("Insight: ${risk.primaryInsight}", 9f, "#475569", lineHeight = 13.5f)
+        drawWrapped("Insight: ${risk.primaryInsight}", 8.5f, "#475569", lineHeight = 12.5f)
         if (risk.contributingFactors.isNotEmpty()) {
             val factorText = risk.contributingFactors.joinToString("  |  ") { f ->
                 "${f.name} (${if (f.weight > 0) "+" else ""}${f.weight} pts)"
             }
-            drawWrapped("Explainable Factors: $factorText", 9f, "#475569", lineHeight = 13.5f)
+            drawWrapped("Factors: $factorText", 8.5f, "#475569", lineHeight = 12.5f)
+        }
+        if (risk.missingMeasurements.isNotEmpty()) {
+            drawWrapped("Missing Measurements: ${risk.missingMeasurements.joinToString(", ")}", 8.5f, "#B45309", lineHeight = 12.5f)
+        }
+        if (risk.clinicalLimitations.isNotBlank()) {
+            drawWrapped("Limitation: ${risk.clinicalLimitations}", 8f, "#64748B", lineHeight = 12f)
         }
         if (risk.recommendation.isNotBlank()) {
-            drawWrapped("Recommendation: ${risk.recommendation}", 9f, "#0D9488", lineHeight = 14f)
+            drawWrapped("Preventive Guidance: ${risk.recommendation}", 8.5f, "#0D9488", lineHeight = 13f)
         }
         yPos += 6f
     }
@@ -617,19 +683,25 @@ private fun buildPdfDocument(context: Context, report: PredictionResults, assess
         drawCondition("${idx + 1}. $label", pred)
     }
 
-    // Academic Disclaimer
-    ensureSpace(45f)
-    yPos += 6f
+    // Limitations & Clinical References
+    ensureSpace(65f)
+    yPos += 4f
     paint.color = android.graphics.Color.parseColor("#CBD5E1")
     paint.strokeWidth = 1f
     canvas.drawLine(leftMargin, yPos, 555f, yPos, paint)
-    yPos += 16f
+    yPos += 14f
 
     drawWrapped(
-        "Academic Educational Disclaimer: MediTrust AI provides educational estimations based on prototype ML weights. This report does not constitute a formal medical diagnosis or prescription. Always consult a certified healthcare professional.",
-        8.5f,
+        "Medical Limitations & Disclaimer: MediTrust AI provides experimental preventive screening, not medical diagnoses, prescriptions, or instructions to stop prescribed medication. Trained ML models used a synthetic 1,500-row dataset and are not externally validated. Consult a qualified clinician. For emergencies in India, call 112.",
+        8f,
+        "#334155",
+        lineHeight = 11.5f
+    )
+    drawWrapped(
+        "References: WHO BMI (who.int) | ACC/AHA BP Guideline (heart.org) | ADA Diabetes Standards (diabetesjournals.org) | KDIGO CKD (kdigo.org) | GOLD COPD (goldcopd.org) | MedlinePlus (medlineplus.gov)",
+        8f,
         "#64748B",
-        lineHeight = 12f
+        lineHeight = 11.5f
     )
 
     pdfDocument.finishPage(page)

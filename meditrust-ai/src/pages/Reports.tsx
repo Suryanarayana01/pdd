@@ -1,12 +1,18 @@
-import { FileDown, Calendar, AlertCircle, CheckCircle, XCircle, ArrowLeft, Activity, Droplet, Heart, Brain, ShieldCheck, Wind, User } from 'lucide-react';
+import { FileDown, Calendar, AlertCircle, CheckCircle, XCircle, ArrowLeft, Activity, Droplet, Heart, Brain, ShieldCheck, Wind, User, AlertTriangle } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
 import type { AssessmentData, PredictionResults } from '../context/HealthContext';
 import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
+import { buildVitalInterpretations, computeBmi, evaluateEmergencyRedFlags, toOptionalNumber } from '../utils/clinicalEvaluation';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
+
+const fmtOpt = (val: number | string | undefined | null, unit: string): string => {
+  const num = toOptionalNumber(val);
+  return num !== null ? `${num} ${unit}` : 'Not Provided';
+};
 
 interface FullReportData {
   id: string;
@@ -48,9 +54,7 @@ export default function Reports() {
       });
     });
   } else if (assessmentData && predictionResults) {
-    const height = Number(assessmentData.height) || 170;
-    const weight = Number(assessmentData.weight) || 70;
-    const bmi = height > 0 ? Number((weight / Math.pow(height / 100, 2)).toFixed(1)) : 22.0;
+    const bmi = computeBmi(assessmentData.height, assessmentData.weight) ?? 0;
 
     reportItems.push({
       id: 'current_assessment',
@@ -93,9 +97,21 @@ export default function Reports() {
           
           const pdf = new jsPDF('p', 'mm', 'a4');
           const pdfWidth = pdf.internal.pageSize.getWidth();
-          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-          
-          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+          const pageHeight = pdf.internal.pageSize.getHeight();
+          const imgHeight = (canvas.height * pdfWidth) / canvas.width;
+          let heightLeft = imgHeight;
+          let position = 0;
+
+          pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+          heightLeft -= pageHeight;
+
+          while (heightLeft > 2) {
+            position = heightLeft - imgHeight;
+            pdf.addPage();
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+            heightLeft -= pageHeight;
+          }
+
           // Strict requirement: Filename must be MediTrust_AI_Report.pdf
           pdf.save('MediTrust_AI_Report.pdf');
           void recordReportExport({
@@ -241,6 +257,43 @@ export default function Reports() {
               )}
             </div>
 
+            {/* Clinical Measurement Interpretations Preview */}
+            {(() => {
+              const selVitals = selectedReport.predictionResults.vitalInterpretations || buildVitalInterpretations(selectedReport.assessmentData);
+              const selEmergency = selectedReport.predictionResults.emergencyEvaluation || evaluateEmergencyRedFlags(selectedReport.assessmentData);
+              return (
+                <div className="mb-6 space-y-3">
+                  {selEmergency.isEmergency && (
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-start gap-2">
+                      <AlertTriangle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Priority Emergency Warning (Call {selEmergency.emergencyNumber} in India): </strong>
+                        {selEmergency.alerts.join('; ')}. {selEmergency.message}
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[11px]">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="font-bold text-slate-800 block">WHO BMI Category</span>
+                      <span className="text-teal-700 font-semibold">{selVitals.bmiClassification.category}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="font-bold text-slate-800 block">BP Interpretation (ACC/AHA)</span>
+                      <span className="text-teal-700 font-semibold">{selVitals.bloodPressure.category}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="font-bold text-slate-800 block">{selVitals.glucose.glucoseType} Glucose (ADA)</span>
+                      <span className="text-teal-700 font-semibold">{selVitals.glucose.category}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="font-bold text-slate-800 block">Resting Heart Rate</span>
+                      <span className="text-teal-700 font-semibold">{selVitals.heartRate.category}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Risk Assessment Summary */}
             <div className="mb-6">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
@@ -264,12 +317,15 @@ export default function Reports() {
                         <Icon size={14} />
                         <span className="font-bold text-xs">{entry.title}</span>
                       </div>
+                      <p className="text-[10px] font-semibold text-slate-500 mb-1">
+                        {entry.prediction.predictionMethod || (entry.prediction.confidenceScore > 0 ? 'Experimental ML Model' : 'Rule-Based Screening Score')}
+                      </p>
                       <p className="text-2xl font-black text-slate-900">{entry.prediction.riskPercentage}%</p>
                       <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white border ${style.badge}`}>
                         {entry.prediction.riskLevel} Risk
                       </span>
                       <p className="text-[11px] text-slate-500 mt-1 font-medium">
-                        {entry.prediction.confidenceScore > 0 ? `Confidence: ${entry.prediction.confidenceScore}%` : 'Clinical Guideline Estimate'}
+                        {entry.prediction.confidenceScore > 0 ? `Synthetic Test Acc: ${entry.prediction.confidenceScore}%` : 'Non-ML Guideline/Rule Score'}
                       </p>
                     </div>
                   );
@@ -288,10 +344,15 @@ export default function Reports() {
                     <div className="flex items-center justify-between mb-1">
                       <p className="font-bold text-slate-800">{entry.title} Analysis</p>
                       <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">
-                        {entry.prediction.confidenceScore > 0 ? `${entry.prediction.confidenceScore}% Confidence` : 'Guideline Estimate'}
+                        {entry.prediction.predictionMethod || (entry.prediction.confidenceScore > 0 ? `Experimental ML (${entry.prediction.confidenceScore}% Acc)` : 'Guideline Estimate')}
                       </span>
                     </div>
                     <p className="text-slate-600 mb-2">{entry.prediction.primaryInsight}</p>
+                    {entry.prediction.missingMeasurements && entry.prediction.missingMeasurements.length > 0 && (
+                      <p className="text-[11px] text-amber-800 mb-2">
+                        <strong>Missing Measurements:</strong> {entry.prediction.missingMeasurements.join(', ')}
+                      </p>
+                    )}
                     <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-teal-900">
                       <strong>Guideline Recommendation:</strong> {entry.prediction.recommendation || 'Maintain healthy lifestyle habits and monitor your vitals regularly.'}
                     </div>
@@ -392,142 +453,214 @@ export default function Reports() {
         </div>
       )}
 
-      {/* Pure Inline-Styled Hidden Div for Clean html2canvas / jsPDF Generation */}
-      {activeReportData && (
-        <div style={{ position: 'absolute', top: 0, left: 0, opacity: 0, pointerEvents: 'none', zIndex: -50 }}>
-          <div ref={hiddenReportRef} style={{ width: '800px', padding: '44px', backgroundColor: '#ffffff', color: '#0f172a', fontFamily: 'Arial, sans-serif' }}>
-            
-            {/* Header */}
-            <div style={{ paddingBottom: '20px', marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderBottom: '3px solid #0d9488' }}>
-              <div>
-                <h1 style={{ fontSize: '26px', fontWeight: 'bold', margin: '0', color: '#0f172a', letterSpacing: '-0.5px' }}>MediTrust AI</h1>
-                <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#0d9488', fontWeight: 'bold' }}>
-                  Explainable Artificial Intelligence for Predictive Health Care
-                </p>
-                <p style={{ margin: '2px 0 0 0', fontSize: '11px', color: '#64748b' }}>
-                  Clinical Risk Assessment & Transparent Multi-Target Decision Support
+      {/* Pure Inline-Styled Hidden Div for Clean Multi-Page html2canvas / jsPDF Generation */}
+      {activeReportData && (() => {
+        const vitals = activeReportData.predictionResults.vitalInterpretations || buildVitalInterpretations(activeReportData.assessmentData);
+        const emergency = activeReportData.predictionResults.emergencyEvaluation || evaluateEmergencyRedFlags(activeReportData.assessmentData);
+        const ad = activeReportData.assessmentData;
+        const diseaseEntries = getAllDiseaseEntries(activeReportData.predictionResults, ad);
+        return (
+          <div style={{ position: 'absolute', top: 0, left: 0, opacity: 0, pointerEvents: 'none', zIndex: -50 }}>
+            <div ref={hiddenReportRef} style={{ width: '800px', padding: '36px 40px', backgroundColor: '#ffffff', color: '#0f172a', fontFamily: 'Arial, sans-serif' }}>
+
+              {/* 1-2. Header, Assessment Date & Report ID */}
+              <div style={{ paddingBottom: '16px', marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderBottom: '3px solid #0d9488' }}>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 'bold', margin: '0', color: '#0f172a', letterSpacing: '-0.5px' }}>MediTrust AI</h1>
+                  <p style={{ margin: '3px 0 0 0', fontSize: '12px', color: '#0d9488', fontWeight: 'bold' }}>
+                    Explainable Artificial Intelligence for Predictive Health Care
+                  </p>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '10px', color: '#64748b' }}>
+                    Preventive Screening Report — Non-Diagnostic Decision Support
+                  </p>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <p style={{ margin: '0', fontSize: '10px', fontWeight: 'bold', color: '#334155' }}>ASSESSMENT DATE</p>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '12px', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.dateGenerated}</p>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '9.5px', color: '#64748b' }}>Report ID: {activeReportData.id}</p>
+                </div>
+              </div>
+
+              {/* Priority Emergency Warning (if active) */}
+              {emergency.isEmergency && (
+                <div style={{ marginBottom: '16px', padding: '10px 14px', backgroundColor: '#fef2f2', border: '2px solid #dc2626', borderRadius: '6px' }}>
+                  <p style={{ margin: '0 0 4px 0', fontSize: '12px', fontWeight: 'bold', color: '#991b1b' }}>
+                    PRIORITY EMERGENCY WARNING — CALL {emergency.emergencyNumber} (INDIA) OR VISIT EMERGENCY CARE
+                  </p>
+                  <p style={{ margin: '0 0 4px 0', fontSize: '10px', color: '#7f1d1d' }}>{emergency.message}</p>
+                  <p style={{ margin: '0', fontSize: '10px', fontWeight: 'bold', color: '#991b1b' }}>Triggers: {emergency.alerts.join(' | ')}</p>
+                </div>
+              )}
+
+              {/* 1, 3, 4. Patient Demographic & BMI Classification */}
+              <div style={{ marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 8px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '5px' }}>
+                  1. Patient Demographics &amp; Anthropometric Classification
+                </h2>
+                <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '3px 0', width: '20%', color: '#64748b' }}>Patient Name:</td>
+                      <td style={{ padding: '3px 0', width: '30%', fontWeight: 'bold', color: '#0f172a' }}>{user?.name || 'Verified Patient'}</td>
+                      <td style={{ padding: '3px 0', width: '20%', color: '#64748b' }}>Email Address:</td>
+                      <td style={{ padding: '3px 0', width: '30%', fontWeight: 'bold', color: '#0f172a' }}>{user?.email || 'Not Provided'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Age / Gender:</td>
+                      <td style={{ padding: '3px 0', fontWeight: 'bold', color: '#0f172a' }}>{ad.age} Years / {ad.gender}</td>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Blood Group:</td>
+                      <td style={{ padding: '3px 0', fontWeight: 'bold', color: '#0f172a' }}>{user?.bloodGroup || 'Not Provided'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Height / Weight:</td>
+                      <td style={{ padding: '3px 0', fontWeight: 'bold', color: '#0f172a' }}>{ad.height} cm / {ad.weight} kg</td>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Calculated BMI:</td>
+                      <td style={{ padding: '3px 0', fontWeight: 'bold', color: '#0d9488' }}>
+                        {vitals.bmi !== null ? `${vitals.bmi.toFixed(1)} kg/m²` : 'Not Available'} ({vitals.bmiClassification.category})
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p style={{ margin: '4px 0 0 0', fontSize: '9.5px', color: '#475569' }}>
+                  <strong>BMI Note ({vitals.bmiClassification.source}):</strong> {vitals.bmiClassification.note}
                 </p>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <p style={{ margin: '0', fontSize: '11px', fontWeight: 'bold', color: '#334155' }}>ASSESSMENT DATE</p>
-                <p style={{ margin: '2px 0 0 0', fontSize: '13px', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.dateGenerated}</p>
-                <p style={{ margin: '2px 0 0 0', fontSize: '10px', color: '#64748b' }}>Report ID: {activeReportData.id}</p>
+
+              {/* 5-9. Clinical Measurements & Guideline Interpretations */}
+              <div style={{ marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 8px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '5px' }}>
+                  2. Vital Signs, Lifestyle &amp; Clinical Interpretations
+                </h2>
+                <table style={{ width: '100%', fontSize: '10.5px', borderCollapse: 'collapse', marginBottom: '6px' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '3px 0', width: '24%', color: '#64748b' }}>Blood Pressure:</td>
+                      <td style={{ padding: '3px 0', width: '26%', fontWeight: 'bold' }}>{ad.bloodPressure} mmHg ({vitals.bloodPressure.category})</td>
+                      <td style={{ padding: '3px 0', width: '24%', color: '#64748b' }}>{vitals.glucose.glucoseType} Blood Sugar:</td>
+                      <td style={{ padding: '3px 0', width: '26%', fontWeight: 'bold' }}>{ad.bloodSugar} mg/dL ({vitals.glucose.category})</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Resting Heart Rate:</td>
+                      <td style={{ padding: '3px 0', fontWeight: 'bold' }}>{ad.heartRate} bpm ({vitals.heartRate.category})</td>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Smoking / Exercise:</td>
+                      <td style={{ padding: '3px 0', fontWeight: 'bold' }}>{ad.smokingStatus} / {ad.exerciseFrequency}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', color: '#64748b' }}>Reported Symptoms:</td>
+                      <td colSpan={3} style={{ padding: '3px 0', fontWeight: 'bold' }}>
+                        {ad.symptoms.length > 0 ? ad.symptoms.join(', ') : 'None Reported'}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style={{ padding: '6px 10px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '5px', fontSize: '9.5px', color: '#334155', lineHeight: '1.45' }}>
+                  <div><strong>BP Reason ({vitals.bloodPressure.guideline}):</strong> SYS {vitals.bloodPressure.systolicStatus}, DIA {vitals.bloodPressure.diastolicStatus}. {vitals.bloodPressure.reason} {vitals.bloodPressure.repeatAdvice}</div>
+                  <div><strong>Glucose Note (ADA):</strong> Ref {vitals.glucose.referenceRange}. HbA1c Status: {vitals.glucose.hba1cCategory}. {vitals.glucose.note}</div>
+                  <div><strong>Heart Rate Note:</strong> Ref {vitals.heartRate.referenceRange}. {vitals.heartRate.note}</div>
+                </div>
               </div>
-            </div>
 
-            {/* Patient Information */}
-            <div style={{ marginBottom: '22px' }}>
-              <h2 style={{ fontSize: '14px', fontWeight: 'bold', padding: '8px 12px', margin: '0 0 10px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '6px' }}>
-                Patient Demographic & Identification Details
-              </h2>
-              <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
-                <tbody>
-                  <tr>
-                    <td style={{ padding: '4px 0', width: '22%', color: '#64748b' }}>Patient Name:</td>
-                    <td style={{ padding: '4px 0', width: '28%', fontWeight: 'bold', color: '#0f172a' }}>{user?.name || 'Verified Patient'}</td>
-                    <td style={{ padding: '4px 0', width: '22%', color: '#64748b' }}>Email Address:</td>
-                    <td style={{ padding: '4px 0', width: '28%', fontWeight: 'bold', color: '#0f172a' }}>{user?.email || 'patient@meditrust.ai'}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Age / Gender:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.age} Years / {activeReportData.assessmentData.gender}</td>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Blood Group:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>{user?.bloodGroup || 'O+'}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Height / Weight:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.height} cm / {activeReportData.assessmentData.weight} kg</td>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Calculated BMI:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0d9488' }}>{activeReportData.bmi} kg/m²</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+              {/* 10. Optional Laboratory & History Measurements */}
+              <div style={{ marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 8px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '5px' }}>
+                  3. Additional Laboratory &amp; Clinical History (Missing Values Never Substituted as 0)
+                </h2>
+                <table style={{ width: '100%', fontSize: '10px', borderCollapse: 'collapse' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '2.5px 0', width: '25%', color: '#64748b' }}>Total / HDL / LDL Chol:</td>
+                      <td style={{ padding: '2.5px 0', width: '25%', fontWeight: 'bold' }}>{fmtOpt(ad.totalCholesterol, 'mg/dL')} / {fmtOpt(ad.hdlCholesterol, 'mg/dL')} / {fmtOpt(ad.ldlCholesterol, 'mg/dL')}</td>
+                      <td style={{ padding: '2.5px 0', width: '25%', color: '#64748b' }}>HbA1c / SpO2:</td>
+                      <td style={{ padding: '2.5px 0', width: '25%', fontWeight: 'bold' }}>{fmtOpt(ad.hba1c, '%')} / {fmtOpt(ad.spo2, '%')}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '2.5px 0', color: '#64748b' }}>Creatinine / eGFR / UACR:</td>
+                      <td style={{ padding: '2.5px 0', fontWeight: 'bold' }}>{fmtOpt(ad.serumCreatinine, 'mg/dL')} / {fmtOpt(ad.egfr, 'mL/min/1.73m²')} / {fmtOpt(ad.uacr, 'mg/g')}</td>
+                      <td style={{ padding: '2.5px 0', color: '#64748b' }}>Stroke/TIA / AFib History:</td>
+                      <td style={{ padding: '2.5px 0', fontWeight: 'bold' }}>{ad.strokeTiaHistory ? 'Yes' : 'No/Not Reported'} / {ad.atrialFibrillationHistory ? 'Yes' : 'No/Not Reported'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '2.5px 0', color: '#64748b' }}>Family History:</td>
+                      <td style={{ padding: '2.5px 0', fontWeight: 'bold' }}>{ad.familyHistory?.trim() || 'Not Provided'}</td>
+                      <td style={{ padding: '2.5px 0', color: '#64748b' }}>Medical / Resp / Meds:</td>
+                      <td style={{ padding: '2.5px 0', fontWeight: 'bold' }}>{[ad.previousMedicalHistory, ad.respiratoryHistory, ad.medicationHistory].filter(Boolean).join(' | ') || 'Not Provided'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
-            {/* Assessment Clinical Measurements */}
-            <div style={{ marginBottom: '22px' }}>
-              <h2 style={{ fontSize: '14px', fontWeight: 'bold', padding: '8px 12px', margin: '0 0 10px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '6px' }}>
-                Clinical Measurements & Lifestyle Factors
-              </h2>
-              <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
-                <tbody>
-                  <tr>
-                    <td style={{ padding: '4px 0', width: '25%', color: '#64748b' }}>Blood Pressure:</td>
-                    <td style={{ padding: '4px 0', width: '25%', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.bloodPressure} mmHg</td>
-                    <td style={{ padding: '4px 0', width: '25%', color: '#64748b' }}>Fasting Blood Sugar:</td>
-                    <td style={{ padding: '4px 0', width: '25%', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.bloodSugar} mg/dL</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Resting Heart Rate:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.heartRate} bpm</td>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Smoking Status:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.smokingStatus}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Exercise Frequency:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>{activeReportData.assessmentData.exerciseFrequency}</td>
-                    <td style={{ padding: '4px 0', color: '#64748b' }}>Reported Symptoms:</td>
-                    <td style={{ padding: '4px 0', fontWeight: 'bold', color: '#0f172a' }}>
-                      {activeReportData.assessmentData.symptoms.length > 0 ? activeReportData.assessmentData.symptoms.join(', ') : 'None Reported'}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+              {/* 11-14. Six Disease Predictions, Methodologies & Validation Separation */}
+              <div style={{ marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 10px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '5px' }}>
+                  4. Six-Condition Risk Screening &amp; Methodology Separation
+                </h2>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+                  {diseaseEntries.map((entry) => (
+                    <div key={entry.key} style={{ padding: '10px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#f8fafc' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#0f172a' }}>{entry.title}</div>
+                      <div style={{ fontSize: '9px', color: '#0f766e', fontWeight: 'bold', margin: '2px 0 4px 0' }}>
+                        {entry.prediction.predictionMethod || (entry.prediction.confidenceScore > 0 ? 'Experimental ML Model' : 'Rule-Based Screening Score')}
+                      </div>
+                      <div style={{ fontSize: '20px', fontWeight: 'bold', color: '#0f172a' }}>
+                        {entry.prediction.riskPercentage}% <span style={{ fontSize: '10px', color: entry.prediction.riskLevel === 'High' ? '#dc2626' : (entry.prediction.riskLevel === 'Medium' ? '#d97706' : '#16a34a') }}>({entry.prediction.riskLevel})</span>
+                      </div>
+                      <div style={{ fontSize: '8.5px', color: '#64748b', marginTop: '3px' }}>
+                        {entry.prediction.confidenceScore > 0
+                          ? `Synthetic Test Acc: ${entry.prediction.confidenceScore}% | AUC ${entry.prediction.validationMetrics?.roc_auc ?? 'N/A'}`
+                          : 'Non-ML Rule/Guideline Score (Experimental)'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
 
-            {/* AI Risk Assessment Predictions */}
-            <div style={{ marginBottom: '22px' }}>
-              <h2 style={{ fontSize: '14px', fontWeight: 'bold', padding: '8px 12px', margin: '0 0 12px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '6px' }}>
-                AI Risk Assessment Predictions & Model Confidence
-              </h2>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
-                {getAllDiseaseEntries(activeReportData.predictionResults, activeReportData.assessmentData).map((entry) => (
-                  <div key={entry.key} style={{ padding: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', textAlign: 'center', backgroundColor: '#f8fafc' }}>
-                    <h3 style={{ fontSize: '11.5px', fontWeight: 'bold', margin: '0 0 4px 0', color: '#0f172a' }}>{entry.title}</h3>
-                    <p style={{ fontSize: '24px', fontWeight: 'bold', margin: '0 0 2px 0', color: '#0f172a' }}>{entry.prediction.riskPercentage}%</p>
-                    <p style={{ fontSize: '10.5px', fontWeight: 'bold', margin: '0 0 4px 0', color: entry.prediction.riskLevel === 'High' ? '#dc2626' : (entry.prediction.riskLevel === 'Medium' ? '#d97706' : '#16a34a') }}>
-                      {entry.prediction.riskLevel} Risk Category
+              {/* 15-17. SHAP/Contributing Factors, Missing Data, Limitations & Recommendations */}
+              <div style={{ marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 8px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '5px' }}>
+                  5. Explainable Factors, Missing Data, Limitations &amp; Preventive Guidance
+                </h2>
+                {diseaseEntries.map((entry, idx) => (
+                  <div key={entry.key} style={{ marginBottom: '7px', padding: '8px 10px', border: '1px solid #e2e8f0', borderRadius: '5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
+                      <strong style={{ fontSize: '10.5px', color: '#0f766e' }}>{idx + 1}. {entry.shortTitle} ({entry.prediction.riskPercentage}% — {entry.prediction.riskLevel})</strong>
+                      <span style={{ fontSize: '9px', color: '#64748b' }}>{entry.prediction.predictionMethod || 'Screening'}</span>
+                    </div>
+                    <p style={{ fontSize: '9.5px', margin: '0 0 3px 0', color: '#334155' }}>{entry.prediction.primaryInsight}</p>
+                    <p style={{ fontSize: '9px', margin: '0 0 3px 0', color: '#475569' }}>
+                      <strong>Factors: </strong>
+                      {entry.prediction.contributingFactors.map(f => `${f.name} (${f.weight > 0 ? '+' : ''}${f.weight} pts)`).join(' | ')}
                     </p>
-                    <p style={{ fontSize: '9.5px', color: '#64748b', margin: '0' }}>
-                      {entry.prediction.confidenceScore > 0 ? `Model Confidence: ${entry.prediction.confidenceScore}%` : 'Clinical Guideline Estimate'}
-                    </p>
+                    {entry.prediction.missingMeasurements && entry.prediction.missingMeasurements.length > 0 && (
+                      <p style={{ fontSize: '8.5px', margin: '0 0 3px 0', color: '#b45309' }}>
+                        <strong>Missing Measurements:</strong> {entry.prediction.missingMeasurements.join(', ')}
+                      </p>
+                    )}
+                    {entry.prediction.clinicalLimitations && (
+                      <p style={{ fontSize: '8.5px', margin: '0 0 3px 0', color: '#64748b' }}>
+                        <strong>Limitation:</strong> {entry.prediction.clinicalLimitations}
+                      </p>
+                    )}
+                    <div style={{ padding: '4px 7px', backgroundColor: '#f0fdfa', borderRadius: '4px', fontSize: '9.5px', color: '#134e4a' }}>
+                      <strong>Preventive Guidance:</strong> {entry.prediction.recommendation || 'Maintain regular clinical follow-up and healthy daily habits.'}
+                    </div>
                   </div>
                 ))}
               </div>
-            </div>
 
-            {/* Explainable AI Factors & Recommendations */}
-            <div style={{ marginBottom: '20px' }}>
-              <h2 style={{ fontSize: '14px', fontWeight: 'bold', padding: '8px 12px', margin: '0 0 10px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '6px' }}>
-                Explainable AI Contributing Factors & Clinical Guidelines
-              </h2>
-              {getAllDiseaseEntries(activeReportData.predictionResults, activeReportData.assessmentData).map((entry, idx) => (
-                <div key={entry.key} style={{ marginBottom: '8px', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
-                    <strong style={{ fontSize: '11.5px', color: '#0f766e' }}>{idx + 1}. {entry.shortTitle} Analysis & Factors:</strong>
-                    <span style={{ fontSize: '10.5px', color: '#64748b' }}>Score: {entry.prediction.riskPercentage}%</span>
-                  </div>
-                  <p style={{ fontSize: '10.5px', margin: '0 0 4px 0', color: '#334155' }}>{entry.prediction.primaryInsight}</p>
-                  <div style={{ fontSize: '9.5px', color: '#475569', marginBottom: '4px' }}>
-                    <strong>Key Factors: </strong>
-                    {entry.prediction.contributingFactors.map(f => `${f.name} (${f.weight > 0 ? '+' : ''}${f.weight} pts)`).join('  |  ')}
-                  </div>
-                  <div style={{ padding: '5px 8px', backgroundColor: '#f0fdfa', borderRadius: '4px', fontSize: '10px', color: '#134e4a' }}>
-                    <strong>Recommendation:</strong> {entry.prediction.recommendation || 'Maintain regular checkups and balanced daily habits.'}
-                  </div>
-                </div>
-              ))}
-            </div>
+              {/* 18-19. Limitations Disclaimer & Clinical References */}
+              <div style={{ paddingTop: '10px', borderTop: '2px solid #e2e8f0', fontSize: '9px', color: '#475569', lineHeight: '1.45' }}>
+                <p style={{ margin: '0 0 4px 0', color: '#0f172a' }}>
+                  <strong>Medical Limitations &amp; Disclaimer:</strong> MediTrust AI provides experimental educational risk screening, not medical diagnoses, treatment prescriptions, or instructions to change prescribed medication. Machine learning models were trained on a synthetic 1,500-row dataset and are not externally validated on real patient cohorts. Consult a qualified clinician for evaluation. For medical emergencies in India, call <strong>112</strong>.
+                </p>
+                <p style={{ margin: '0', color: '#64748b' }}>
+                  <strong>Clinical References:</strong> WHO BMI Classification (https://www.who.int/) | ACC/AHA High Blood Pressure Guideline (https://www.heart.org/) | ADA Standards of Care in Diabetes (https://diabetesjournals.org/) | KDIGO CKD Evaluation (https://kdigo.org/) | GOLD COPD Strategy (https://goldcopd.org/) | MedlinePlus Health Topics (https://medlineplus.gov/)
+                </p>
+              </div>
 
-            {/* Disclaimer */}
-            <div style={{ marginTop: '24px', paddingTop: '12px', borderTop: '1px solid #e2e8f0', textAlign: 'center', fontSize: '10px', color: '#64748b', lineHeight: '1.4' }}>
-              <p style={{ margin: '0' }}>⚠️ <strong>Academic Educational Disclaimer:</strong> This predictive health report is generated for academic demonstration and clinical decision-support research.</p>
-              <p style={{ margin: '2px 0 0 0' }}>It does not constitute formal medical diagnoses, clinical advice, or prescriptions. Always consult a certified healthcare professional for medical consultation.</p>
             </div>
-
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

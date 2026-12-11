@@ -232,6 +232,7 @@ fun AIHostScreen(
                                     val exported = exportPdfToDownloads(context, effectiveResults, assessmentData)
                                     if (exported != null) {
                                         lastExport = exported
+                                        healthViewModel.recordReportExport(effectiveResults.dateGenerated, "MediTrust_AI_Report.pdf")
                                         Toast.makeText(context, "Saved to ${exported.locationLabel}", Toast.LENGTH_LONG).show()
                                     } else {
                                         Toast.makeText(context, "Could not generate PDF", Toast.LENGTH_SHORT).show()
@@ -241,7 +242,7 @@ fun AIHostScreen(
                                 onExplainClick = { selectedTab = 1 }
                             )
                         } else {
-                            ExplainableTabContent(effectiveResults)
+                            ExplainableTabContent(effectiveResults, predictionHistory)
                         }
                         Spacer(modifier = Modifier.height(24.dp))
                     }
@@ -263,8 +264,42 @@ fun PredictionsTabContent(
     val allConditions = com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(results, assessmentData)
     val avgRisk = allConditions.sumOf { it.second.riskPercentage } / allConditions.size
     val wellnessScore = (100 - avgRisk).coerceIn(0, 100)
+    val emergencyEval = assessmentData?.let { com.example.meditrust.utils.ClinicalEvaluation.evaluateEmergencyRedFlags(it) }
+    val vitalEval = assessmentData?.let { com.example.meditrust.utils.ClinicalEvaluation.buildVitalInterpretations(it) }
 
     Column {
+        if (emergencyEval?.isEmergency == true) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFDC2626)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "URGENT WARNING — CALL ${emergencyEval.emergencyNumber} (INDIA)",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = emergencyEval.message,
+                        color = Color.White.copy(alpha = 0.95f),
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    emergencyEval.alerts.forEach { alert ->
+                        Text(
+                            text = "• $alert",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
         // Overview Hero Card
         Card(
             colors = CardDefaults.cardColors(containerColor = DarkNavy),
@@ -387,14 +422,56 @@ fun PredictionsTabContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        if (vitalEval != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Clinical Measurement Interpretations",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = DarkNavy
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "BMI (${vitalEval.bmiClassification.bmi ?: "N/A"} kg/m2): ${vitalEval.bmiClassification.category}",
+                        fontSize = 11.5.sp,
+                        color = MedicalTealDark,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Blood Pressure: ${vitalEval.bloodPressure.category} (${vitalEval.bloodPressure.systolicStatus} / ${vitalEval.bloodPressure.diastolicStatus}). ${vitalEval.bloodPressure.repeatAdvice}",
+                        fontSize = 11.sp,
+                        color = SlateDark,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Text(
+                        text = "${vitalEval.glucose.glucoseType} Glucose: ${vitalEval.glucose.category}. HbA1c: ${vitalEval.glucose.hba1cCategory}.",
+                        fontSize = 11.sp,
+                        color = SlateDark,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Text(
+                        text = "Resting Heart Rate: ${vitalEval.heartRate.category}",
+                        fontSize = 11.sp,
+                        color = SlateDark,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+
         Text(
-            text = "Tri-Condition Risk Analysis",
+            text = "Six-Condition Risk Screening",
             fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             color = DarkNavy
         )
         Text(
-            text = "Calculated dynamically across ${allConditions.size} health conditions from your vitals and lifestyle.",
+            text = "Calculated across ${allConditions.size} conditions. Methodology distinguishes Experimental ML vs Rule-Based Score vs Guideline Estimate.",
             fontSize = 12.sp,
             color = SlateMedium,
             modifier = Modifier.padding(bottom = 14.dp)
@@ -447,7 +524,34 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                 StatusBadge(prediction.riskLevel, levelBg, levelBorder, levelColor)
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            val methodLabel = prediction.predictionMethod.ifBlank {
+                if (prediction.confidenceScore > 0) "Experimental ML Model" else "Rule-Based Screening Score"
+            }
+            Surface(
+                color = Color(0xFFF1F5F9),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = methodLabel,
+                    fontSize = 10.5.sp,
+                    color = SlateDark,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+
+            if (prediction.insufficientDataForReliableScreening) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Insufficient lab measurements provided for reliable screening.",
+                    fontSize = 11.sp,
+                    color = Color(0xFFB45309),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +583,7 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (prediction.confidenceScore > 0) "Model Confidence" else "Estimation Basis",
+                    text = if (prediction.confidenceScore > 0) "Synthetic Test Benchmark" else "Validation Mode",
                     fontSize = 12.sp,
                     color = SlateMedium,
                     fontWeight = FontWeight.Medium
@@ -489,7 +593,7 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = if (prediction.confidenceScore > 0) "${prediction.confidenceScore}%" else "Guideline",
+                        text = if (prediction.confidenceScore > 0) "${prediction.confidenceScore}% Acc" else "Non-ML Rule/Guideline",
                         fontSize = 11.sp,
                         color = MedicalTealDark,
                         fontWeight = FontWeight.Bold,
@@ -525,6 +629,24 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
                 }
             }
 
+            if (prediction.missingMeasurements.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Missing Measurements: ${prediction.missingMeasurements.joinToString(", ")}",
+                    fontSize = 11.sp,
+                    color = SlateMedium
+                )
+            }
+
+            if (prediction.clinicalLimitations.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Limitations: ${prediction.clinicalLimitations}",
+                    fontSize = 10.5.sp,
+                    color = SlateMedium
+                )
+            }
+
             if (prediction.recommendation.isNotBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
@@ -557,11 +679,15 @@ fun RiskSectionCard(title: String, prediction: RiskPrediction) {
 }
 
 @Composable
-fun ExplainableTabContent(results: PredictionResults) {
+fun ExplainableTabContent(
+    results: PredictionResults,
+    history: List<PredictionResults> = emptyList()
+) {
     var subTab by remember { mutableStateOf(0) }
 
     val xaiConditions = com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(results)
     val shortNames = listOf("Diabetes", "Hypertension", "Heart", "Stroke", "Kidney", "Respiratory")
+    val previousResults = history.getOrNull(1)
 
     Column {
         Text(
@@ -616,6 +742,12 @@ fun ExplainableTabContent(results: PredictionResults) {
 
         val conditionTitle = xaiConditions.getOrNull(subTab)?.first?.removeSuffix(" Risk") ?: "Diabetes"
         val selectedPrediction = xaiConditions.getOrNull(subTab)?.second ?: results.diabetes
+        val prevSelected = previousResults?.let {
+            com.example.meditrust.utils.MockAIEngine.getAllConditionEntries(it).getOrNull(subTab)?.second
+        }
+        val methodText = selectedPrediction.predictionMethod.ifBlank {
+            if (selectedPrediction.confidenceScore > 0) "Experimental ML Model" else "Rule-Based Screening Score"
+        }
 
         // Condition Banner inside Explainable AI
         Card(
@@ -623,35 +755,64 @@ fun ExplainableTabContent(results: PredictionResults) {
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "$conditionTitle Screening",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy
+                        )
+                        Text(
+                            text = "$methodText • ${selectedPrediction.riskLevel} Risk" +
+                                if (selectedPrediction.confidenceScore > 0) " • Synthetic Test Acc ${selectedPrediction.confidenceScore}%" else "",
+                            fontSize = 11.5.sp,
+                            color = SlateMedium,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                     Text(
-                        text = "$conditionTitle Risk Score",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = DarkNavy
-                    )
-                    Text(
-                        text = if (selectedPrediction.confidenceScore > 0) "${selectedPrediction.riskLevel} Risk • Confidence ${selectedPrediction.confidenceScore}%" else "${selectedPrediction.riskLevel} Risk • Guideline Estimate",
-                        fontSize = 12.sp,
-                        color = SlateMedium,
-                        modifier = Modifier.padding(top = 2.dp)
+                        text = "${selectedPrediction.riskPercentage}%",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = when (selectedPrediction.riskLevel) {
+                            "High" -> RoseAlert
+                            "Medium", "Moderate" -> AmberAlert
+                            else -> EmeraldAlert
+                        }
                     )
                 }
-                Text(
-                    text = "${selectedPrediction.riskPercentage}%",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = when (selectedPrediction.riskLevel) {
-                        "High" -> RoseAlert
-                        "Medium", "Moderate" -> AmberAlert
-                        else -> EmeraldAlert
+                if (prevSelected != null) {
+                    val delta = selectedPrediction.riskPercentage - prevSelected.riskPercentage
+                    val changeDesc = when {
+                        delta > 0 -> "Increased by +$delta pts vs prior assessment (${prevSelected.riskPercentage}% -> ${selectedPrediction.riskPercentage}%)."
+                        delta < 0 -> "Decreased by ${kotlin.math.abs(delta)} pts vs prior assessment (${prevSelected.riskPercentage}% -> ${selectedPrediction.riskPercentage}%)."
+                        else -> "Unchanged vs prior assessment (${selectedPrediction.riskPercentage}%)."
                     }
-                )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(text = changeDesc, fontSize = 11.sp, color = MedicalTealDark, fontWeight = FontWeight.SemiBold)
+                }
+                if (selectedPrediction.missingMeasurements.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Missing Measurements: ${selectedPrediction.missingMeasurements.joinToString(", ")}",
+                        fontSize = 11.sp,
+                        color = Color(0xFFB45309)
+                    )
+                }
+                if (selectedPrediction.clinicalLimitations.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Limitation: ${selectedPrediction.clinicalLimitations}",
+                        fontSize = 10.5.sp,
+                        color = SlateMedium
+                    )
+                }
             }
         }
 

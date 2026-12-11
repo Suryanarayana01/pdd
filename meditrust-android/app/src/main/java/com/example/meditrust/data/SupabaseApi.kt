@@ -360,7 +360,22 @@ object SupabaseApi {
                 jsonBody = rowJson.toString(),
                 extraHeaders = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
             )
-            resp.code in 200..299
+            if (resp.code in 200..299) {
+                return@withContext true
+            }
+            // Retry without clinical_details if the remote table has not yet run the optional migration
+            if (resp.code == 400 && rowJson.has("clinical_details")) {
+                val stripped = JSONObject(rowJson.toString()).apply { remove("clinical_details") }
+                val retry = request(
+                    "/rest/v1/assessments?on_conflict=id",
+                    "POST",
+                    bearerToken = accessToken,
+                    jsonBody = stripped.toString(),
+                    extraHeaders = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
+                )
+                return@withContext retry.code in 200..299
+            }
+            false
         } catch (_: Exception) {
             false
         }

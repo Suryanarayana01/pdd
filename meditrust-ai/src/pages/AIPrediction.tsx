@@ -1,8 +1,19 @@
 import { Link, Navigate } from 'react-router-dom';
-import { BrainCircuit, ChevronRight, Activity, Heart, Droplet, Brain, ShieldCheck, Wind, FileDown, LayoutDashboard, AlertTriangle, type LucideIcon } from 'lucide-react';
+import { BrainCircuit, ChevronRight, Activity, Heart, Droplet, Brain, ShieldCheck, Wind, FileDown, LayoutDashboard, AlertTriangle, PhoneCall, Info, type LucideIcon } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
-import type { RiskPrediction } from '../context/HealthContext';
+import type { AssessmentData, RiskPrediction } from '../context/HealthContext';
 import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
+import { buildVitalInterpretations, evaluateEmergencyRedFlags } from '../utils/clinicalEvaluation';
+
+const getMethodBadgeStyle = (method?: string) => {
+  if (method?.includes('ML Model')) {
+    return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+  }
+  if (method?.includes('Clinical Guideline')) {
+    return 'bg-sky-50 text-sky-700 border-sky-200';
+  }
+  return 'bg-slate-100 text-slate-700 border-slate-200';
+};
 
 const RiskCard = ({ title, prediction, icon: Icon }: { title: string, prediction: RiskPrediction, icon: LucideIcon }) => {
   const getLevelColor = (level: string) => {
@@ -14,11 +25,13 @@ const RiskCard = ({ title, prediction, icon: Icon }: { title: string, prediction
     }
   };
 
-  const rec = (prediction as unknown as { recommendation?: string }).recommendation;
+  const rec = prediction.recommendation;
+  const methodLabel = prediction.predictionMethod || (prediction.confidenceScore > 0 ? 'Experimental ML Model' : 'Rule-Based Screening Score');
+  const missingList = prediction.missingMeasurements || [];
 
   return (
     <div className="glass-card p-6 rounded-2xl flex flex-col h-full shadow-sm border border-slate-200/80">
-      <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-4">
+      <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center text-slate-700 border border-slate-100">
             <Icon size={20} />
@@ -29,10 +42,31 @@ const RiskCard = ({ title, prediction, icon: Icon }: { title: string, prediction
           {prediction.riskLevel} Risk
         </span>
       </div>
+
+      {/* Methodology & Experimental Status Tag */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+        <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-md border ${getMethodBadgeStyle(methodLabel)}`}>
+          {methodLabel}
+        </span>
+        {prediction.isExperimental !== false && (
+          <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+            Experimental Screening
+          </span>
+        )}
+      </div>
+
+      {prediction.insufficientDataForReliableScreening && (
+        <div className="mb-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium flex items-start gap-1.5">
+          <AlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-600" />
+          <span>Insufficient lab measurements provided for reliable clinical screening. Interpret score cautiously.</span>
+        </div>
+      )}
       
       <div className="flex items-baseline gap-2 mb-3">
         <span className="text-4xl font-extrabold text-slate-900">{prediction.riskPercentage}%</span>
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Estimated Risk</span>
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+          {methodLabel.includes('ML') ? 'Calibrated Risk Score' : 'Screening Score'}
+        </span>
       </div>
       
       <p className="text-xs text-slate-600 mb-4 leading-relaxed font-medium">{prediction.primaryInsight}</p>
@@ -41,31 +75,48 @@ const RiskCard = ({ title, prediction, icon: Icon }: { title: string, prediction
       <div className="mb-4 space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-100">
         <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Influential Factors:</p>
         {prediction.contributingFactors.slice(0, 3).map((f, i) => (
-          <div key={i} className="flex items-center justify-between text-xs">
+          <div key={i} className="flex items-center justify-between text-xs gap-2">
             <span className="text-slate-600 font-medium flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: f.color }}></span>
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: f.color }}></span>
               {f.name}
             </span>
-            <span className={`font-bold text-[11px] ${f.weight > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+            <span className={`font-bold text-[11px] shrink-0 ${f.weight > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
               {f.weight > 0 ? `+${f.weight}` : f.weight} pts
             </span>
           </div>
         ))}
       </div>
 
+      {/* Missing Clinical Measurements */}
+      {missingList.length > 0 && (
+        <div className="mb-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600">
+          <strong className="text-slate-700">Missing Measurements:</strong> {missingList.join(', ')}
+        </div>
+      )}
+
       {/* Practical Health Recommendation */}
       {rec && (
-        <div className="mb-4 p-3 rounded-xl bg-teal-50/70 border border-teal-100 text-teal-900 text-xs leading-relaxed">
-          <strong>Guideline Recommendation:</strong> {rec}
+        <div className="mb-3 p-3 rounded-xl bg-teal-50/70 border border-teal-100 text-teal-900 text-xs leading-relaxed">
+          <strong>Preventive Guidance:</strong> {rec}
         </div>
+      )}
+
+      {/* Clinical Limitations */}
+      {prediction.clinicalLimitations && (
+        <p className="mb-3 text-[11px] text-slate-500 leading-relaxed flex items-start gap-1">
+          <Info size={12} className="shrink-0 mt-0.5 text-slate-400" />
+          <span>{prediction.clinicalLimitations}</span>
+        </p>
       )}
       
       <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
         <span className="text-slate-500 font-medium">
-          {prediction.confidenceScore > 0 ? 'Model Test Accuracy' : 'Estimation Basis'}
+          {prediction.confidenceScore > 0 ? 'Synthetic Test Benchmark' : 'Validation Basis'}
         </span>
         <span className="font-bold text-slate-800">
-          {prediction.confidenceScore > 0 ? `${prediction.confidenceScore}% (Benchmark)` : 'Clinical Guideline'}
+          {prediction.confidenceScore > 0
+            ? `${prediction.confidenceScore}% Acc${prediction.validationMetrics?.roc_auc ? ` (AUC ${prediction.validationMetrics.roc_auc})` : ''}`
+            : 'Non-ML Rule Score'}
         </span>
       </div>
     </div>
@@ -88,20 +139,92 @@ export default function AIPrediction() {
     return <Navigate to="/assessment" />;
   }
 
-  const diseases = getAllDiseaseEntries(predictionResults, assessmentData);
+  const emptyAssessment: AssessmentData = {
+    age: '',
+    gender: '',
+    height: '',
+    weight: '',
+    bloodPressure: '',
+    bloodSugar: '',
+    heartRate: '',
+    smokingStatus: 'Never',
+    exerciseFrequency: 'Weekly',
+    symptoms: [],
+  };
+  const resolvedAssessment = assessmentData || emptyAssessment;
+  const diseases = getAllDiseaseEntries(predictionResults, assessmentData ?? undefined);
+  const emergency = predictionResults.emergencyEvaluation || evaluateEmergencyRedFlags(resolvedAssessment);
+  const vitals = predictionResults.vitalInterpretations || buildVitalInterpretations(resolvedAssessment);
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="mb-10 text-center">
+      {/* Priority Emergency Safety Banner (112 India) */}
+      {emergency.isEmergency && (
+        <div className="mb-8 p-5 rounded-2xl bg-rose-600 text-white shadow-lg border border-rose-700 flex flex-col sm:flex-row sm:items-start gap-4">
+          <div className="p-3 rounded-xl bg-rose-700/80 shrink-0 self-start">
+            <PhoneCall size={24} />
+          </div>
+          <div className="flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <h2 className="text-lg font-extrabold tracking-tight">Urgent Medical Attention Recommended — Call {emergency.emergencyNumber} (India)</h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-white text-rose-700 text-xs font-extrabold uppercase">Priority Red-Flag Alert</span>
+            </div>
+            <p className="text-xs sm:text-sm text-rose-100 mb-2 leading-relaxed">{emergency.message}</p>
+            <ul className="list-disc pl-5 text-xs text-white/95 space-y-1 font-medium">
+              {emergency.alerts.map((alertText, idx) => (
+                <li key={idx}>{alertText}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      <div className="mb-8 text-center">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-100 text-teal-800 text-xs font-bold mb-4">
-          <BrainCircuit size={16} /> Analysis Complete
+          <BrainCircuit size={16} /> Screening Analysis Complete
         </div>
         <h1 className="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight">
           AI Risk Prediction Results
         </h1>
         <p className="text-slate-600 mt-2 max-w-2xl mx-auto text-sm">
-          Calculated across {diseases.length} health condition profiles from your submitted clinical metrics. Review your estimated risk levels and influential contributing factors below.
+          Calculated across {diseases.length} health condition profiles from your submitted clinical metrics. These experimental screening scores are informational and not medical diagnoses.
         </p>
+      </div>
+
+      {/* Clinical Measurement Interpretations Summary */}
+      <div className="glass-card p-5 rounded-2xl border border-slate-200/80 mb-8">
+        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3">Clinical Measurement Interpretations</h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <p className="font-bold text-slate-800">BMI ({vitals.bmi !== null ? `${vitals.bmi.toFixed(1)} kg/m²` : 'N/A'})</p>
+            <p className="text-teal-700 font-semibold mt-0.5">{vitals.bmiClassification.category}</p>
+            <p className="text-slate-500 mt-1">{vitals.bmiClassification.source}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <p className="font-bold text-slate-800">Blood Pressure ({assessmentData?.bloodPressure || 'N/A'})</p>
+            <p className="text-teal-700 font-semibold mt-0.5">{vitals.bloodPressure.category}</p>
+            <p className="text-slate-500 mt-1">SYS: {vitals.bloodPressure.systolicStatus} | DIA: {vitals.bloodPressure.diastolicStatus}</p>
+            <p className="text-slate-500 mt-0.5">{vitals.bloodPressure.repeatAdvice}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <p className="font-bold text-slate-800">{vitals.glucose.glucoseType} Glucose ({assessmentData?.bloodSugar || 'N/A'} mg/dL)</p>
+            <p className="text-teal-700 font-semibold mt-0.5">{vitals.glucose.category}</p>
+            <p className="text-slate-500 mt-1">Ref: {vitals.glucose.referenceRange}</p>
+            <p className="text-slate-500 mt-0.5">HbA1c: {vitals.glucose.hba1cCategory}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <p className="font-bold text-slate-800">Resting Heart Rate ({assessmentData?.heartRate || 'N/A'} bpm)</p>
+            <p className="text-teal-700 font-semibold mt-0.5">{vitals.heartRate.category}</p>
+            <p className="text-slate-500 mt-1">Ref: {vitals.heartRate.referenceRange}</p>
+          </div>
+        </div>
+
+        {/* Clear distinction of prediction methodologies */}
+        <div className="mt-4 pt-3 border-t border-slate-100 grid sm:grid-cols-3 gap-2 text-[11px] text-slate-600">
+          <div><span className="font-bold text-indigo-700">Experimental ML Model:</span> Calibrated Random Forest trained on synthetic 1,500-row cohort with TreeSHAP feature attribution.</div>
+          <div><span className="font-bold text-sky-700">Clinical Guideline Estimate:</span> Threshold evaluation anchored to ACC/AHA, ADA, KDIGO, or GOLD reference criteria.</div>
+          <div><span className="font-bold text-slate-800">Rule-Based Screening Score:</span> Transparent weighted risk points; not a statistically trained ML probability.</div>
+        </div>
       </div>
 
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">

@@ -46,10 +46,28 @@ fun HealthAssessmentScreen(
     var weight by remember { mutableStateOf("") }
     var bloodPressure by remember { mutableStateOf("") }
     var bloodSugar by remember { mutableStateOf("") }
+    var glucoseType by remember { mutableStateOf("Fasting") }
     var heartRate by remember { mutableStateOf("") }
     var smokingStatus by remember { mutableStateOf("Never") }
     var exerciseFrequency by remember { mutableStateOf("Weekly") }
     val selectedSymptoms = remember { mutableStateListOf<String>() }
+
+    // Optional Clinical & Laboratory Parameters
+    var showOptionalLabs by remember { mutableStateOf(false) }
+    var familyHistory by remember { mutableStateOf("") }
+    var totalCholesterol by remember { mutableStateOf("") }
+    var hdlCholesterol by remember { mutableStateOf("") }
+    var ldlCholesterol by remember { mutableStateOf("") }
+    var hba1c by remember { mutableStateOf("") }
+    var serumCreatinine by remember { mutableStateOf("") }
+    var egfr by remember { mutableStateOf("") }
+    var uacr by remember { mutableStateOf("") }
+    var spo2 by remember { mutableStateOf("") }
+    var previousMedicalHistory by remember { mutableStateOf("") }
+    var medicationHistory by remember { mutableStateOf("") }
+    var strokeTiaHistory by remember { mutableStateOf(false) }
+    var atrialFibrillationHistory by remember { mutableStateOf(false) }
+    var respiratoryHistory by remember { mutableStateOf("") }
 
     var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var genderExpanded by remember { mutableStateOf(false) }
@@ -218,6 +236,38 @@ fun HealthAssessmentScreen(
             newErrors["heartRate"] = "Resting heart rate must be at least 30 bpm."
         } else if (hrNum > 220) {
             newErrors["heartRate"] = "Resting heart rate cannot exceed 220 bpm."
+        }
+
+        // Optional lab measurement range validation (only when non-blank)
+        val optRanges = listOf(
+            Triple("totalCholesterol", "Total Cholesterol", 50.0..600.0),
+            Triple("hdlCholesterol", "HDL Cholesterol", 10.0..150.0),
+            Triple("ldlCholesterol", "LDL Cholesterol", 20.0..450.0),
+            Triple("hba1c", "HbA1c", 3.0..20.0),
+            Triple("serumCreatinine", "Serum Creatinine", 0.2..20.0),
+            Triple("egfr", "eGFR", 2.0..160.0),
+            Triple("uacr", "UACR", 0.0..5000.0),
+            Triple("spo2", "SpO2", 50.0..100.0)
+        )
+        val optValues = mapOf(
+            "totalCholesterol" to totalCholesterol,
+            "hdlCholesterol" to hdlCholesterol,
+            "ldlCholesterol" to ldlCholesterol,
+            "hba1c" to hba1c,
+            "serumCreatinine" to serumCreatinine,
+            "egfr" to egfr,
+            "uacr" to uacr,
+            "spo2" to spo2
+        )
+        for ((key, label, range) in optRanges) {
+            val raw = optValues[key]?.trim().orEmpty()
+            if (raw.isNotEmpty()) {
+                val v = raw.toDoubleOrNull()
+                if (v == null || v !in range) {
+                    newErrors[key] = "$label must be between ${range.start} and ${range.endInclusive}."
+                    showOptionalLabs = true
+                }
+            }
         }
 
         errors = newErrors
@@ -422,6 +472,25 @@ fun HealthAssessmentScreen(
                         error = errors["weight"],
                         keyboardType = KeyboardType.Number
                     )
+
+                    val liveBmi = com.example.meditrust.utils.ClinicalEvaluation.computeBmi(height, weight)
+                    if (liveBmi != null) {
+                        val who = com.example.meditrust.utils.ClinicalEvaluation.classifyBmiWho(liveBmi)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            color = MedicalTealLight,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Calculated BMI: ${String.format(java.util.Locale.US, "%.1f", liveBmi)} kg/m2 — ${who.category} (${who.source})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MedicalTealDark,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -454,9 +523,38 @@ fun HealthAssessmentScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Fasting Blood Sugar
+                    // Fasting vs Random Blood Sugar
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Glucose Type:",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateMedium
+                        )
+                        listOf("Fasting", "Random").forEach { gOption ->
+                            val isSel = glucoseType == gOption
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSel) MedicalTealLight else Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, if (isSel) MedicalTeal else Color(0xFFCBD5E1)),
+                                modifier = Modifier.clickable { glucoseType = gOption }
+                            ) {
+                                Text(
+                                    text = gOption,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSel) MedicalTealDark else SlateMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
                     AssessmentTextField(
-                        label = "Fasting Blood Sugar (20-600 mg/dL)",
+                        label = "$glucoseType Blood Sugar (20-600 mg/dL)",
                         value = bloodSugar,
                         onValueChange = {
                             bloodSugar = it.replace("\\D".toRegex(), "")
@@ -464,6 +562,16 @@ fun HealthAssessmentScreen(
                         },
                         error = errors["bloodSugar"],
                         keyboardType = KeyboardType.Number
+                    )
+                    Text(
+                        text = if (glucoseType == "Random") {
+                            "ADA Random ref: < 140 mg/dL normal; >= 200 mg/dL elevated."
+                        } else {
+                            "ADA Fasting ref: 70-99 mg/dL normal; 100-125 impaired; >= 126 diabetic range."
+                        },
+                        fontSize = 10.sp,
+                        color = SlateMedium,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -788,6 +896,85 @@ fun HealthAssessmentScreen(
                 }
             }
 
+            // Section 4: Optional Clinical & Laboratory Parameters
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showOptionalLabs = !showOptionalLabs },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Optional Clinical & Lab Parameters",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = DarkNavy
+                            )
+                            Text(
+                                text = if (showOptionalLabs) "Leave blank if unavailable (missing values are never treated as 0)" else "Tap to add cholesterol, HbA1c, kidney labs, SpO2, or history",
+                                fontSize = 11.sp,
+                                color = SlateMedium
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Toggle Optional Labs",
+                            tint = MedicalTeal
+                        )
+                    }
+
+                    if (showOptionalLabs) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AssessmentTextField("Total Cholesterol (mg/dL, ref <200)", totalCholesterol, { totalCholesterol = it }, errors["totalCholesterol"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("HDL Cholesterol (mg/dL, ref >=40/50)", hdlCholesterol, { hdlCholesterol = it }, errors["hdlCholesterol"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("LDL Cholesterol (mg/dL, ref <100)", ldlCholesterol, { ldlCholesterol = it }, errors["ldlCholesterol"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("HbA1c (%, ref <5.7%)", hba1c, { hba1c = it }, errors["hba1c"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("Serum Creatinine (mg/dL, ref 0.6-1.3)", serumCreatinine, { serumCreatinine = it }, errors["serumCreatinine"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("eGFR (mL/min/1.73m2, ref >=90)", egfr, { egfr = it }, errors["egfr"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("UACR (mg/g, ref <30)", uacr, { uacr = it }, errors["uacr"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("Oxygen Saturation SpO2 (%, ref 95-100%)", spo2, { spo2 = it }, errors["spo2"], KeyboardType.Decimal)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("Family History (e.g. Diabetes, Hypertension)", familyHistory, { familyHistory = it }, null, KeyboardType.Text)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("Previous Medical History", previousMedicalHistory, { previousMedicalHistory = it }, null, KeyboardType.Text)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("Medication History", medicationHistory, { medicationHistory = it }, null, KeyboardType.Text)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AssessmentTextField("Respiratory History (Asthma, COPD, Dust)", respiratoryHistory, { respiratoryHistory = it }, null, KeyboardType.Text)
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { strokeTiaHistory = !strokeTiaHistory }
+                        ) {
+                            Checkbox(checked = strokeTiaHistory, onCheckedChange = { strokeTiaHistory = it }, colors = CheckboxDefaults.colors(checkedColor = MedicalTeal))
+                            Text("Previous Stroke or TIA History", fontSize = 12.sp, color = DarkNavy)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { atrialFibrillationHistory = !atrialFibrillationHistory }
+                        ) {
+                            Checkbox(checked = atrialFibrillationHistory, onCheckedChange = { atrialFibrillationHistory = it }, colors = CheckboxDefaults.colors(checkedColor = MedicalTeal))
+                            Text("Atrial Fibrillation (AFib) History", fontSize = 12.sp, color = DarkNavy)
+                        }
+                    }
+                }
+            }
+
             // Submit Button
             Button(
                 onClick = {
@@ -802,7 +989,22 @@ fun HealthAssessmentScreen(
                             heartRate = heartRate,
                             smokingStatus = smokingStatus,
                             exerciseFrequency = exerciseFrequency,
-                            symptoms = selectedSymptoms.toList()
+                            symptoms = selectedSymptoms.toList(),
+                            glucoseType = glucoseType,
+                            familyHistory = familyHistory.trim(),
+                            totalCholesterol = totalCholesterol.trim(),
+                            hdlCholesterol = hdlCholesterol.trim(),
+                            ldlCholesterol = ldlCholesterol.trim(),
+                            hba1c = hba1c.trim(),
+                            serumCreatinine = serumCreatinine.trim(),
+                            egfr = egfr.trim(),
+                            uacr = uacr.trim(),
+                            spo2 = spo2.trim(),
+                            previousMedicalHistory = previousMedicalHistory.trim(),
+                            medicationHistory = medicationHistory.trim(),
+                            strokeTiaHistory = strokeTiaHistory,
+                            atrialFibrillationHistory = atrialFibrillationHistory,
+                            respiratoryHistory = respiratoryHistory.trim()
                         )
                         healthViewModel.submitAssessment(data)
                         navController.navigate(Screen.AIHost.route)

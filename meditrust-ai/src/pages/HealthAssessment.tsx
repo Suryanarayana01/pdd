@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check, CheckCircle2, Microscope } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import type { AssessmentData, PredictionResults } from '../context/HealthContext';
 import { generatePrediction, withExtendedPredictions } from '../utils/mockAIEngine';
+import { classifyBmiWho, computeBmi, parseBloodPressureSafe, toOptionalNumber } from '../utils/clinicalEvaluation';
 
 const defaultData: AssessmentData = {
   age: '',
@@ -12,10 +13,25 @@ const defaultData: AssessmentData = {
   weight: '',
   bloodPressure: '',
   bloodSugar: '',
+  glucoseType: 'Fasting',
   heartRate: '',
   smokingStatus: 'Never',
   exerciseFrequency: 'Weekly',
-  symptoms: []
+  symptoms: [],
+  familyHistory: '',
+  totalCholesterol: '',
+  hdlCholesterol: '',
+  ldlCholesterol: '',
+  hba1c: '',
+  serumCreatinine: '',
+  egfr: '',
+  uacr: '',
+  spo2: '',
+  previousMedicalHistory: '',
+  medicationHistory: '',
+  strokeTiaHistory: false,
+  atrialFibrillationHistory: false,
+  respiratoryHistory: ''
 };
 
 const SYMPTOMS_LIST = [
@@ -108,6 +124,7 @@ export default function HealthAssessment() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [showOptionalLabs, setShowOptionalLabs] = useState(false);
 
   // Dropdown states & refs
   const [showSmokingDropdown, setShowSmokingDropdown] = useState(false);
@@ -241,15 +258,19 @@ export default function HealthAssessment() {
     const bpRegex = /^\d{2,3}\/\d{2,3}$/;
     if (!formData.bloodPressure) newErrors.bloodPressure = 'Blood pressure is required';
     else if (!bpRegex.test(formData.bloodPressure)) newErrors.bloodPressure = 'Format must be SYS/DIA (e.g., 120/80)';
+    else if (!parseBloodPressureSafe(formData.bloodPressure).valid) {
+      newErrors.bloodPressure = 'BP values must be clinically valid (SYS 50-300, DIA 30-200 mmHg)';
+    }
 
     // Blood Sugar validation
     const sugar = Number(formData.bloodSugar);
+    const glucoseLabel = formData.glucoseType === 'Random' ? 'Random blood sugar' : 'Fasting blood sugar';
     if (!formData.bloodSugar && formData.bloodSugar !== 0) {
       newErrors.bloodSugar = 'Blood sugar is required';
     } else if (sugar < 20) {
-      newErrors.bloodSugar = 'Fasting blood sugar must be at least 20 mg/dL.';
+      newErrors.bloodSugar = `${glucoseLabel} must be at least 20 mg/dL.`;
     } else if (sugar > 600) {
-      newErrors.bloodSugar = 'Fasting blood sugar cannot exceed 600 mg/dL.';
+      newErrors.bloodSugar = `${glucoseLabel} cannot exceed 600 mg/dL.`;
     }
 
     // Heart Rate validation
@@ -260,6 +281,31 @@ export default function HealthAssessment() {
       newErrors.heartRate = 'Resting heart rate must be at least 30 bpm.';
     } else if (hr > 220) {
       newErrors.heartRate = 'Resting heart rate cannot exceed 220 bpm.';
+    }
+
+    // Optional laboratory measurement range checks (only when provided)
+    const optionalRanges: { key: keyof AssessmentData; label: string; min: number; max: number; unit: string }[] = [
+      { key: 'totalCholesterol', label: 'Total Cholesterol', min: 50, max: 600, unit: 'mg/dL' },
+      { key: 'hdlCholesterol', label: 'HDL Cholesterol', min: 10, max: 150, unit: 'mg/dL' },
+      { key: 'ldlCholesterol', label: 'LDL Cholesterol', min: 20, max: 450, unit: 'mg/dL' },
+      { key: 'hba1c', label: 'HbA1c', min: 3.0, max: 20.0, unit: '%' },
+      { key: 'serumCreatinine', label: 'Serum Creatinine', min: 0.2, max: 20.0, unit: 'mg/dL' },
+      { key: 'egfr', label: 'eGFR', min: 2, max: 160, unit: 'mL/min/1.73m²' },
+      { key: 'uacr', label: 'UACR', min: 0, max: 5000, unit: 'mg/g' },
+      { key: 'spo2', label: 'SpO2', min: 50, max: 100, unit: '%' },
+    ];
+    for (const r of optionalRanges) {
+      const raw = formData[r.key] as string | number | undefined;
+      if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+        const val = Number(raw);
+        if (!Number.isFinite(val) || val < r.min || val > r.max) {
+          newErrors[String(r.key)] = `${r.label} must be between ${r.min} and ${r.max} ${r.unit}.`;
+        }
+      }
+    }
+
+    if (Object.keys(newErrors).some((k) => optionalRanges.some((r) => String(r.key) === k))) {
+      setShowOptionalLabs(true);
     }
 
     setErrors(newErrors);
@@ -282,7 +328,16 @@ export default function HealthAssessment() {
       height: Number(formData.height) || 0,
       weight: Number(formData.weight) || 0,
       bloodSugar: Number(formData.bloodSugar) || 0,
+      glucoseType: formData.glucoseType || 'Fasting',
       heartRate: Number(formData.heartRate) || 0,
+      totalCholesterol: toOptionalNumber(formData.totalCholesterol),
+      hdlCholesterol: toOptionalNumber(formData.hdlCholesterol),
+      ldlCholesterol: toOptionalNumber(formData.ldlCholesterol),
+      hba1c: toOptionalNumber(formData.hba1c),
+      serumCreatinine: toOptionalNumber(formData.serumCreatinine),
+      egfr: toOptionalNumber(formData.egfr),
+      uacr: toOptionalNumber(formData.uacr),
+      spo2: toOptionalNumber(formData.spo2),
     };
 
     let results: PredictionResults;
@@ -372,13 +427,17 @@ export default function HealthAssessment() {
               <ErrorMsg msg={errors.weight} />
             </div>
 
-            {/* Live Calculated BMI Display */}
-            {Number(formData.height) > 0 && Number(formData.weight) > 0 && (
-              <div className="md:col-span-2 p-3 bg-teal-50 border border-teal-200 rounded-xl text-teal-900 text-xs font-semibold flex items-center justify-between">
-                <span>Calculated BMI: <strong>{(Number(formData.weight) / Math.pow(Number(formData.height) / 100, 2)).toFixed(1)} kg/m²</strong></span>
-                <span className="text-teal-700 font-medium">Derived automatically from height and weight</span>
-              </div>
-            )}
+            {/* Live Calculated BMI Display + WHO Classification */}
+            {Number(formData.height) > 0 && Number(formData.weight) > 0 && (() => {
+              const liveBmi = computeBmi(formData.height, formData.weight);
+              const who = classifyBmiWho(liveBmi);
+              return (
+                <div className="md:col-span-2 p-3 bg-teal-50 border border-teal-200 rounded-xl text-teal-900 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>Calculated BMI: <strong>{liveBmi?.toFixed(1)} kg/m²</strong> — {who.category}</span>
+                  <span className="text-teal-700 font-medium">{who.source}</span>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -394,7 +453,21 @@ export default function HealthAssessment() {
               <ErrorMsg msg={errors.bloodPressure} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Fasting Blood Sugar (mg/dL)</label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-sm font-medium text-slate-700">
+                  {formData.glucoseType === 'Random' ? 'Random Blood Sugar' : 'Fasting Blood Sugar'} (mg/dL)
+                </label>
+                <select
+                  name="glucoseType"
+                  aria-label="Glucose Measurement Type"
+                  value={formData.glucoseType || 'Fasting'}
+                  onChange={handleInputChange}
+                  className="text-xs px-2 py-0.5 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                >
+                  <option value="Fasting">Fasting</option>
+                  <option value="Random">Random</option>
+                </select>
+              </div>
               <input 
                 type="text" 
                 inputMode="numeric"
@@ -404,6 +477,11 @@ export default function HealthAssessment() {
                 onChange={handleInputChange} 
                 className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none ${errors.bloodSugar ? 'border-red-500 bg-red-50' : 'border-slate-300'}`} 
               />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {formData.glucoseType === 'Random'
+                  ? 'ADA Random ref: < 140 mg/dL normal; >= 200 mg/dL hyperglycemic threshold.'
+                  : 'ADA Fasting ref: 70–99 mg/dL normal; 100–125 impaired; >= 126 diabetic range.'}
+              </p>
               <ErrorMsg msg={errors.bloodSugar} />
             </div>
             <div>
@@ -576,6 +654,123 @@ export default function HealthAssessment() {
               </label>
             ))}
           </div>
+        </div>
+
+        {/* Section 4: Optional Clinical & Laboratory Parameters */}
+        <div className="glass-card p-6 sm:p-8 rounded-2xl mb-8 relative z-10 border border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => setShowOptionalLabs((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+          >
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+                <Microscope className="text-teal-500" /> Optional Clinical &amp; Laboratory Parameters
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Leave blank if unavailable—missing values are clearly reported as unmeasured rather than assumed normal.
+              </p>
+            </div>
+            <ChevronDown
+              size={20}
+              className={`text-slate-500 shrink-0 transition-transform duration-200 ${showOptionalLabs ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {showOptionalLabs && (
+            <div className="mt-6 pt-6 border-t border-slate-100 space-y-6">
+              <div className="grid md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Total Cholesterol (mg/dL)</label>
+                  <input type="number" step="0.1" name="totalCholesterol" placeholder="Ref: < 200" value={formData.totalCholesterol ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">ACC/AHA desirable: &lt; 200 mg/dL</p>
+                  <ErrorMsg msg={errors.totalCholesterol} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">HDL Cholesterol (mg/dL)</label>
+                  <input type="number" step="0.1" name="hdlCholesterol" placeholder="Ref: >= 40/50" value={formData.hdlCholesterol ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">Optimal: &gt;= 40 (M) / &gt;= 50 (F) mg/dL</p>
+                  <ErrorMsg msg={errors.hdlCholesterol} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">LDL Cholesterol (mg/dL)</label>
+                  <input type="number" step="0.1" name="ldlCholesterol" placeholder="Ref: < 100" value={formData.ldlCholesterol ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">Optimal: &lt; 100 mg/dL</p>
+                  <ErrorMsg msg={errors.ldlCholesterol} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">HbA1c (%)</label>
+                  <input type="number" step="0.1" name="hba1c" placeholder="Ref: < 5.7%" value={formData.hba1c ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">ADA: &lt; 5.7% normal; 5.7–6.4 prediabetes</p>
+                  <ErrorMsg msg={errors.hba1c} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Serum Creatinine (mg/dL)</label>
+                  <input type="number" step="0.01" name="serumCreatinine" placeholder="Ref: 0.6–1.3" value={formData.serumCreatinine ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">Adult ref: 0.6–1.3 mg/dL (KDIGO)</p>
+                  <ErrorMsg msg={errors.serumCreatinine} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">eGFR (mL/min/1.73m²)</label>
+                  <input type="number" step="1" name="egfr" placeholder="Ref: >= 90" value={formData.egfr ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">KDIGO: &gt;= 90 normal; &lt; 60 reduced</p>
+                  <ErrorMsg msg={errors.egfr} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Urine ACR / UACR (mg/g)</label>
+                  <input type="number" step="0.1" name="uacr" placeholder="Ref: < 30" value={formData.uacr ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">KDIGO A1 normal: &lt; 30 mg/g</p>
+                  <ErrorMsg msg={errors.uacr} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Oxygen Saturation SpO2 (%)</label>
+                  <input type="number" step="1" name="spo2" placeholder="Ref: 95–100%" value={formData.spo2 ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-0.5">Normal resting: 95–100% (&lt; 90% urgent)</p>
+                  <ErrorMsg msg={errors.spo2} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Family History</label>
+                  <input type="text" name="familyHistory" placeholder="e.g. Diabetes, Hypertension, CAD" value={formData.familyHistory ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                </div>
+              </div>
+
+              <div className="grid md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Previous Medical History</label>
+                  <input type="text" name="previousMedicalHistory" placeholder="e.g. Diabetes, CKD, Heart disease" value={formData.previousMedicalHistory ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Medication History</label>
+                  <input type="text" name="medicationHistory" placeholder="e.g. Metformin, Amlodipine" value={formData.medicationHistory ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Respiratory / Exposure History</label>
+                  <input type="text" name="respiratoryHistory" placeholder="e.g. Asthma, COPD, Dust exposure" value={formData.respiratoryHistory ?? ''} onChange={handleInputChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2.5 p-3 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.strokeTiaHistory)}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, strokeTiaHistory: e.target.checked }))}
+                    className="w-4 h-4 text-teal-600 focus:ring-teal-500 border-slate-300 rounded"
+                  />
+                  Previous Stroke or TIA History
+                </label>
+                <label className="flex items-center gap-2.5 p-3 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.atrialFibrillationHistory)}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, atrialFibrillationHistory: e.target.checked }))}
+                    className="w-4 h-4 text-teal-600 focus:ring-teal-500 border-slate-300 rounded"
+                  />
+                  Atrial Fibrillation (AFib) History
+                </label>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Success message banner */}

@@ -81,8 +81,43 @@ data class AssessmentData(
     val heartRate: String,
     val smokingStatus: String,
     val exerciseFrequency: String,
-    val symptoms: List<String>
+    val symptoms: List<String>,
+    val glucoseType: String = "Fasting",
+    val familyHistory: String = "",
+    val totalCholesterol: String = "",
+    val hdlCholesterol: String = "",
+    val ldlCholesterol: String = "",
+    val hba1c: String = "",
+    val serumCreatinine: String = "",
+    val egfr: String = "",
+    val uacr: String = "",
+    val spo2: String = "",
+    val previousMedicalHistory: String = "",
+    val medicationHistory: String = "",
+    val strokeTiaHistory: Boolean = false,
+    val atrialFibrillationHistory: Boolean = false,
+    val respiratoryHistory: String = ""
 ) {
+    fun clinicalDetailsToJson(): JSONObject {
+        return JSONObject().apply {
+            put("glucoseType", glucoseType)
+            put("familyHistory", familyHistory)
+            put("totalCholesterol", totalCholesterol)
+            put("hdlCholesterol", hdlCholesterol)
+            put("ldlCholesterol", ldlCholesterol)
+            put("hba1c", hba1c)
+            put("serumCreatinine", serumCreatinine)
+            put("egfr", egfr)
+            put("uacr", uacr)
+            put("spo2", spo2)
+            put("previousMedicalHistory", previousMedicalHistory)
+            put("medicationHistory", medicationHistory)
+            put("strokeTiaHistory", strokeTiaHistory)
+            put("atrialFibrillationHistory", atrialFibrillationHistory)
+            put("respiratoryHistory", respiratoryHistory)
+        }
+    }
+
     fun toJsonObject(): JSONObject {
         return JSONObject().apply {
             put("age", age)
@@ -91,10 +126,25 @@ data class AssessmentData(
             put("weight", weight)
             put("bloodPressure", bloodPressure)
             put("bloodSugar", bloodSugar)
+            put("glucoseType", glucoseType)
             put("heartRate", heartRate)
             put("smokingStatus", smokingStatus)
             put("exerciseFrequency", exerciseFrequency)
             put("symptoms", JSONArray(symptoms))
+            put("familyHistory", familyHistory)
+            put("totalCholesterol", totalCholesterol)
+            put("hdlCholesterol", hdlCholesterol)
+            put("ldlCholesterol", ldlCholesterol)
+            put("hba1c", hba1c)
+            put("serumCreatinine", serumCreatinine)
+            put("egfr", egfr)
+            put("uacr", uacr)
+            put("spo2", spo2)
+            put("previousMedicalHistory", previousMedicalHistory)
+            put("medicationHistory", medicationHistory)
+            put("strokeTiaHistory", strokeTiaHistory)
+            put("atrialFibrillationHistory", atrialFibrillationHistory)
+            put("respiratoryHistory", respiratoryHistory)
         }
     }
 
@@ -117,7 +167,22 @@ data class AssessmentData(
                 heartRate = json.optString("heartRate", ""),
                 smokingStatus = json.optString("smokingStatus", "Never"),
                 exerciseFrequency = json.optString("exerciseFrequency", "Weekly"),
-                symptoms = symptomsList
+                symptoms = symptomsList,
+                glucoseType = json.optString("glucoseType", "Fasting").ifBlank { "Fasting" },
+                familyHistory = json.optString("familyHistory", ""),
+                totalCholesterol = json.optString("totalCholesterol", ""),
+                hdlCholesterol = json.optString("hdlCholesterol", ""),
+                ldlCholesterol = json.optString("ldlCholesterol", ""),
+                hba1c = json.optString("hba1c", ""),
+                serumCreatinine = json.optString("serumCreatinine", ""),
+                egfr = json.optString("egfr", ""),
+                uacr = json.optString("uacr", ""),
+                spo2 = json.optString("spo2", ""),
+                previousMedicalHistory = json.optString("previousMedicalHistory", ""),
+                medicationHistory = json.optString("medicationHistory", ""),
+                strokeTiaHistory = json.optBoolean("strokeTiaHistory", false),
+                atrialFibrillationHistory = json.optBoolean("atrialFibrillationHistory", false),
+                respiratoryHistory = json.optString("respiratoryHistory", "")
             )
         }
     }
@@ -154,6 +219,11 @@ data class RiskPrediction(
     val riskPercentage: Int = 0,
     val riskLevel: String = "Low",
     val confidenceScore: Int = 0,
+    val predictionMethod: String = "",
+    val isExperimental: Boolean = true,
+    val insufficientDataForReliableScreening: Boolean = false,
+    val missingMeasurements: List<String> = emptyList(),
+    val clinicalLimitations: String = "",
     val primaryInsight: String = "",
     val contributingFactors: List<ContributingFactor> = emptyList(),
     val recommendation: String = ""
@@ -163,6 +233,11 @@ data class RiskPrediction(
             put("riskPercentage", riskPercentage)
             put("riskLevel", riskLevel)
             put("confidenceScore", confidenceScore)
+            if (predictionMethod.isNotBlank()) put("predictionMethod", predictionMethod)
+            put("isExperimental", isExperimental)
+            put("insufficientDataForReliableScreening", insufficientDataForReliableScreening)
+            if (missingMeasurements.isNotEmpty()) put("missingMeasurements", JSONArray(missingMeasurements))
+            if (clinicalLimitations.isNotBlank()) put("clinicalLimitations", clinicalLimitations)
             put("primaryInsight", primaryInsight)
             put("recommendation", recommendation)
             val factorsArray = JSONArray()
@@ -180,10 +255,23 @@ data class RiskPrediction(
                     factorsList.add(ContributingFactor.fromJsonObject(factorsJson.getJSONObject(i)))
                 }
             }
+            val missingArr = json.optJSONArray("missingMeasurements")
+            val missingList = mutableListOf<String>()
+            if (missingArr != null) {
+                for (i in 0 until missingArr.length()) {
+                    val m = missingArr.optString(i, "")
+                    if (m.isNotBlank()) missingList.add(m)
+                }
+            }
             return RiskPrediction(
                 riskPercentage = json.optInt("riskPercentage", 0),
                 riskLevel = json.optString("riskLevel", "Low"),
                 confidenceScore = json.optInt("confidenceScore", 0),
+                predictionMethod = json.optString("predictionMethod", ""),
+                isExperimental = json.optBoolean("isExperimental", true),
+                insufficientDataForReliableScreening = json.optBoolean("insufficientDataForReliableScreening", false),
+                missingMeasurements = missingList,
+                clinicalLimitations = json.optString("clinicalLimitations", ""),
                 primaryInsight = json.optString("primaryInsight", ""),
                 contributingFactors = factorsList,
                 recommendation = json.optString("recommendation", "")

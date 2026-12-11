@@ -1,40 +1,49 @@
 {
     "metrics": {
-        "accuracy": 0.6866666666666666,
-        "precision": 0.5867768595041323,
-        "recall": 0.6173913043478261,
-        "f1_score": 0.6016949152542372,
+        "accuracy": 0.67,
+        "precision": 0.6371681415929203,
+        "recall": 0.5538461538461539,
+        "f1_score": 0.5925925925925926,
+        "roc_auc": 0.7404524886877828,
+        "brier_score_uncalibrated": 0.20695255847661054,
+        "brier_score_calibrated": 0.20650351015188662,
         "confusion_matrix": [
             [
-                135,
-                50
+                129,
+                41
             ],
             [
-                44,
-                71
+                58,
+                72
             ]
         ],
-        "baseline_accuracy": 0.64
+        "baseline_accuracy": 0.58,
+        "test_set_size": 300,
+        "positive_prevalence_total": 0.432,
+        "positive_prevalence_test": 0.4333,
+        "calibration_method": "Platt Sigmoid Scaling (CalibratedClassifierCV on isolated 20% calibration split)",
+        "validation_status": "Experimental (Synthetic cohort only \u2014 not externally validated on real patient cohorts)",
+        "dataset_limitations": "Trained on 1,500 synthetically generated records (class balance: 43.2% positive) using 19 baseline features. Optional lab biomarkers (HbA1c, lipids, creatinine, eGFR, UACR, SpO2) are not in the training matrix."
     },
     "feature_importances": {
-        "age": 0.2583179541404582,
-        "gender": 0.01358629073196826,
-        "height": 0.07242804873454832,
-        "weight": 0.0797554554829018,
-        "bmi": 0.09013658097293176,
-        "systolic_bp": 0.12874078874028982,
-        "diastolic_bp": 0.05648557021511918,
-        "blood_sugar": 0.05867986443042045,
-        "heart_rate": 0.06489662570263023,
-        "smoking_status": 0.0253559984817788,
-        "exercise_frequency": 0.029800883537560576,
-        "symptom_headache": 0.009293890988552168,
-        "symptom_fever": 0.010881825209309848,
-        "symptom_fatigue": 0.03211359963302825,
-        "symptom_nausea": 0.008134121773291703,
-        "symptom_shortness_of_breath": 0.023562792264773137,
-        "symptom_dizziness": 0.010386258401335452,
-        "symptom_chest_pain": 0.02072674044440133,
-        "symptom_frequent_urination": 0.006716710114700657
+        "age": 0.24249502898255096,
+        "gender": 0.01259174120895779,
+        "height": 0.07408488368670946,
+        "weight": 0.08061368112534,
+        "bmi": 0.08417571195065816,
+        "systolic_bp": 0.14750722346055645,
+        "diastolic_bp": 0.06385857886998317,
+        "blood_sugar": 0.06398616471848902,
+        "heart_rate": 0.07679841715382839,
+        "smoking_status": 0.01941188052031891,
+        "exercise_frequency": 0.026155161354168496,
+        "symptom_headache": 0.0108912885095419,
+        "symptom_fever": 0.009448122829805172,
+        "symptom_fatigue": 0.026361330756629966,
+        "symptom_nausea": 0.00553812526315841,
+        "symptom_shortness_of_breath": 0.02072822182733472,
+        "symptom_dizziness": 0.011878313073841566,
+        "symptom_chest_pain": 0.01566968275341673,
+        "symptom_frequent_urination": 0.007806441954710858
     }
 }

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useAuth } from './AuthContext';
 import { supabase } from '../supabase';
 import { STORAGE_KEYS } from '../utils/authStorage';
+import type { EmergencyEvaluation, MLValidationMetrics, VitalInterpretations } from '../utils/clinicalEvaluation';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'db-not-created' | 'offline';
 
@@ -12,21 +13,44 @@ export interface AssessmentData {
   weight: number | string;
   bloodPressure: string;
   bloodSugar: number | string;
+  glucoseType?: 'Fasting' | 'Random';
   heartRate: number | string;
   smokingStatus: string;
   exerciseFrequency: string;
   symptoms: string[];
+  // Optional extended clinical & laboratory parameters
+  familyHistory?: string;
+  totalCholesterol?: number | string;
+  hdlCholesterol?: number | string;
+  ldlCholesterol?: number | string;
+  hba1c?: number | string;
+  serumCreatinine?: number | string;
+  egfr?: number | string;
+  uacr?: number | string;
+  spo2?: number | string;
+  previousMedicalHistory?: string;
+  medicationHistory?: string;
+  strokeTiaHistory?: boolean;
+  atrialFibrillationHistory?: boolean;
+  respiratoryHistory?: string;
 }
 
 export interface RiskPrediction {
   riskPercentage: number;
   riskLevel: 'Low' | 'Medium' | 'High';
   confidenceScore: number;
+  predictionMethod?: string;
+  isExperimental?: boolean;
+  insufficientDataForReliableScreening?: boolean;
+  missingMeasurements?: string[];
+  clinicalLimitations?: string;
+  validationMetrics?: Partial<MLValidationMetrics>;
   primaryInsight: string;
   recommendation?: string;
   contributingFactors: {
     name: string;
     weight: number;
+    shapValue?: number;
     color: string;
     description: string;
   }[];
@@ -39,6 +63,8 @@ export interface PredictionResults {
   stroke?: RiskPrediction;
   kidneyDisease?: RiskPrediction;
   respiratory?: RiskPrediction;
+  emergencyEvaluation?: EmergencyEvaluation;
+  vitalInterpretations?: VitalInterpretations;
   dateGenerated?: string;
   disclaimer?: string;
 }
@@ -87,7 +113,8 @@ interface SupabaseAssessmentRow {
   smoking_status: string | null;
   exercise_frequency: string | null;
   symptoms: string[] | null;
-  prediction: PredictionResults | null;
+  prediction: (PredictionResults & { _clinicalDetails?: Partial<AssessmentData> }) | null;
+  clinical_details?: Partial<AssessmentData> | null;
   date_generated: string | null;
   report_exported_at?: string | null;
   created_at: string;
@@ -132,8 +159,29 @@ function computeBmiValue(heightRaw: string | number, weightRaw: string | number)
   return heightCm > 0 ? Number((weightKg / Math.pow(heightCm / 100, 2)).toFixed(1)) : 22.0;
 }
 
+function extractClinicalDetails(data: AssessmentData): Partial<AssessmentData> {
+  return {
+    glucoseType: data.glucoseType || 'Fasting',
+    familyHistory: data.familyHistory || '',
+    totalCholesterol: data.totalCholesterol ?? '',
+    hdlCholesterol: data.hdlCholesterol ?? '',
+    ldlCholesterol: data.ldlCholesterol ?? '',
+    hba1c: data.hba1c ?? '',
+    serumCreatinine: data.serumCreatinine ?? '',
+    egfr: data.egfr ?? '',
+    uacr: data.uacr ?? '',
+    spo2: data.spo2 ?? '',
+    previousMedicalHistory: data.previousMedicalHistory || '',
+    medicationHistory: data.medicationHistory || '',
+    strokeTiaHistory: Boolean(data.strokeTiaHistory),
+    atrialFibrillationHistory: Boolean(data.atrialFibrillationHistory),
+    respiratoryHistory: data.respiratoryHistory || '',
+  };
+}
+
 function rowToRecord(row: SupabaseAssessmentRow, email: string): HealthAssessmentRecord | null {
   if (!row?.id || !row.prediction) return null;
+  const details = row.clinical_details || row.prediction._clinicalDetails || {};
   const assessmentData: AssessmentData = {
     age: row.age ?? '',
     gender: row.gender ?? 'Male',
@@ -141,10 +189,25 @@ function rowToRecord(row: SupabaseAssessmentRow, email: string): HealthAssessmen
     weight: row.weight ?? '',
     bloodPressure: row.blood_pressure ?? '',
     bloodSugar: row.blood_sugar ?? '',
+    glucoseType: details.glucoseType === 'Random' ? 'Random' : 'Fasting',
     heartRate: row.heart_rate ?? '',
     smokingStatus: row.smoking_status ?? 'Never',
     exerciseFrequency: row.exercise_frequency ?? 'Weekly',
     symptoms: Array.isArray(row.symptoms) ? row.symptoms : [],
+    familyHistory: details.familyHistory ?? '',
+    totalCholesterol: details.totalCholesterol ?? '',
+    hdlCholesterol: details.hdlCholesterol ?? '',
+    ldlCholesterol: details.ldlCholesterol ?? '',
+    hba1c: details.hba1c ?? '',
+    serumCreatinine: details.serumCreatinine ?? '',
+    egfr: details.egfr ?? '',
+    uacr: details.uacr ?? '',
+    spo2: details.spo2 ?? '',
+    previousMedicalHistory: details.previousMedicalHistory ?? '',
+    medicationHistory: details.medicationHistory ?? '',
+    strokeTiaHistory: Boolean(details.strokeTiaHistory),
+    atrialFibrillationHistory: Boolean(details.atrialFibrillationHistory),
+    respiratoryHistory: details.respiratoryHistory ?? '',
   };
   const createdAt = row.created_at || new Date().toISOString();
   const dateFormatted =
@@ -171,8 +234,9 @@ function rowToRecord(row: SupabaseAssessmentRow, email: string): HealthAssessmen
   };
 }
 
-function recordToSupabaseRow(uid: string, record: HealthAssessmentRecord) {
-  return {
+function recordToSupabaseRow(uid: string, record: HealthAssessmentRecord, includeClinicalCol = true) {
+  const clinicalDetails = extractClinicalDetails(record.assessmentData);
+  const base = {
     id: record.id,
     user_id: uid,
     age: String(record.assessmentData.age ?? ''),
@@ -185,10 +249,14 @@ function recordToSupabaseRow(uid: string, record: HealthAssessmentRecord) {
     smoking_status: String(record.assessmentData.smokingStatus ?? 'Never'),
     exercise_frequency: String(record.assessmentData.exerciseFrequency ?? 'Weekly'),
     symptoms: record.assessmentData.symptoms ?? [],
-    prediction: record.predictionResults,
+    prediction: {
+      ...record.predictionResults,
+      _clinicalDetails: clinicalDetails,
+    },
     date_generated: record.predictionResults.dateGenerated || record.dateFormatted,
     created_at: record.createdAt,
   };
+  return includeClinicalCol ? { ...base, clinical_details: clinicalDetails } : base;
 }
 
 export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -206,9 +274,15 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const migratedIdsRef = useRef<Set<string>>(new Set());
 
   const persistRecordToSupabase = useCallback(async (uid: string, record: HealthAssessmentRecord) => {
-    const row = recordToSupabaseRow(uid, record);
-    const { error } = await supabase.from('assessments').upsert(row, { onConflict: 'id' });
+    const rowWithCol = recordToSupabaseRow(uid, record, true);
+    const { error } = await supabase.from('assessments').upsert(rowWithCol, { onConflict: 'id' });
     if (error) {
+      if (error.code === 'PGRST204' || (error.message || '').includes('clinical_details')) {
+        const fallbackRow = recordToSupabaseRow(uid, record, false);
+        const { error: retryErr } = await supabase.from('assessments').upsert(fallbackRow, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
       throw error;
     }
   }, []);
