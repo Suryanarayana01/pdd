@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">meditrust</string>
+    <string name="app_name">MediTrust AI</string>
     <!-- Firebase Web Client ID for Google Sign-In -->
     <string name="default_web_client_id">879820126479-ahc9t1vmj6ov4i258torm2hrod3bbiag.apps.googleusercontent.com</string>
 </resources>
