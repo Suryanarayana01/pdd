@@ -282,6 +282,82 @@ fun DashboardScreen(
                 }
             }
 
+            // Interactive 4-4-4-4 Guided Box Breathing Widget (MindTrack Calm)
+            var breathingActive by remember { mutableStateOf(false) }
+            var breathSeconds by remember { mutableStateOf(0) }
+            LaunchedEffect(breathingActive) {
+                while (breathingActive) {
+                    kotlinx.coroutines.delay(1000L)
+                    breathSeconds = (breathSeconds + 1) % 16
+                }
+            }
+            val breathPhaseIdx = breathSeconds / 4
+            val breathLabels = listOf("Inhale Slowly", "Hold Gently", "Exhale Slowly", "Rest & Reset")
+            val breathCountdown = 4 - (breathSeconds % 4)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE0E7FF)),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Guided Box Breathing (4-4-4-4)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = DarkNavy
+                            )
+                            Text(
+                                text = if (breathingActive) "${breathLabels[breathPhaseIdx]} • ${breathCountdown}s remaining" else "Tap Start to calm stress in 1 minute",
+                                fontSize = 11.5.sp,
+                                color = if (breathingActive) Color(0xFF4F46E5) else SlateMedium,
+                                fontWeight = if (breathingActive) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = { breathingActive = !breathingActive },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(
+                                    text = if (breathingActive) "Pause" else "Start",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            if (breathSeconds > 0 || breathingActive) {
+                                TextButton(
+                                    onClick = {
+                                        breathingActive = false
+                                        breathSeconds = 0
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Reset", fontSize = 11.5.sp, color = SlateMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { if (breathingActive) (5 - breathCountdown) / 4f else 0.25f },
+                        color = Color(0xFF4F46E5),
+                        trackColor = Color(0xFFEEF2FF),
+                        modifier = Modifier.fillMaxWidth().height(6.dp)
+                    )
+                }
+            }
+
             if (assessmentData == null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MedicalTealLight),

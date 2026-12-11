@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { 
   Activity, 
   Heart, 
@@ -12,8 +13,12 @@ import {
   FileDown,
   Bot,
   Brain,
+  Wind,
+  Play,
+  Pause,
+  RotateCcw,
 } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { useHealthContext } from '../context/HealthContext';
 import type { HealthAssessmentRecord } from '../context/HealthContext';
 import { getAllDiseaseEntries } from '../utils/mockAIEngine';
@@ -52,18 +57,44 @@ export default function Dashboard() {
   const healthScore = avgRisk !== null ? 100 - avgRisk : null;
   const highRisks = currentEntries ? currentEntries.filter(item => item.prediction.riskLevel === 'High').length : null;
 
-  // Map history to trend data
+  // Map history to dual physical Health Index + Mental Wellness trend data
   const trendData = predictionHistory && predictionHistory.length > 0
     ? [...predictionHistory].reverse().map((p, idx) => {
         const entries = getAllDiseaseEntries(p);
         const avg = Math.round(entries.reduce((sum, item) => sum + item.prediction.riskPercentage, 0) / entries.length);
         const score = 100 - avg;
+        const mentalScore = p.mentalWellness?.overallWellnessScore ?? null;
         return {
           name: p.dateGenerated || `Run ${idx + 1}`,
-          score
+          score,
+          mentalScore,
         };
       })
     : [];
+
+  // Interactive 4-4-4-4 Box Breathing & 5-4-3-2-1 Grounding state
+  const [breathingActive, setBreathingActive] = useState(false);
+  const [breathSeconds, setBreathSeconds] = useState(0);
+  const [groundingChecks, setGroundingChecks] = useState<boolean[]>([false, false, false, false, false]);
+
+  useEffect(() => {
+    if (!breathingActive) return;
+    const timer = window.setInterval(() => {
+      setBreathSeconds((prev) => (prev + 1) % 16);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [breathingActive]);
+
+  const breathPhaseIndex = Math.floor(breathSeconds / 4);
+  const breathPhaseLabels = ['Inhale Slowly', 'Hold Gently', 'Exhale Slowly', 'Rest & Reset'];
+  const breathCountdown = 4 - (breathSeconds % 4);
+  const groundingSteps = [
+    '5 things you can see around you',
+    '4 things you can physically feel',
+    '3 distinct sounds you hear right now',
+    '2 calming scents or fresh air',
+    '1 reassuring truth about this moment',
+  ];
 
   const getHealthStatus = (score: number | null) => {
     if (score === null) return null;
@@ -192,6 +223,100 @@ export default function Dashboard() {
           >
             Talk to MindTrack Bot
           </Link>
+        </div>
+      </div>
+
+      {/* Real-Time MindTrack Calm & Mindfulness Relief Hub (Box Breathing + 5-4-3-2-1 Grounding) */}
+      <div className="mb-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="glass-card p-5 rounded-2xl border border-indigo-100 bg-gradient-to-br from-white via-indigo-50/40 to-teal-50/40 shadow-xs flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Wind size={18} className="text-indigo-600" />
+                <h2 className="text-sm font-extrabold text-slate-900">Guided Box Breathing (4-4-4-4)</h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Activate vagal calm during stress or anxious spikes. 4s inhale, 4s hold, 4s exhale, 4s rest.
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-extrabold shrink-0">
+              {breathingActive ? `${breathPhaseLabels[breathPhaseIndex]} • ${breathCountdown}s` : 'Ready'}
+            </span>
+          </div>
+
+          <div className="my-4 bg-white rounded-xl p-3.5 border border-slate-200/80">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-700 mb-2">
+              <span>{breathingActive ? breathPhaseLabels[breathPhaseIndex] : 'Tap Start to begin 1-minute reset'}</span>
+              <span className="text-teal-700">{breathingActive ? `${breathCountdown}s remaining` : '4s / phase'}</span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-700 ${breathPhaseIndex % 2 === 0 ? 'bg-teal-500' : 'bg-indigo-500'}`}
+                style={{ width: breathingActive ? `${((4 - breathCountdown + 1) / 4) * 100}%` : '25%' }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBreathingActive((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              {breathingActive ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Start Breathing</>}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBreathingActive(false);
+                setBreathSeconds(0);
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+            <Link
+              to="/ai-assistant"
+              className="ml-auto text-xs font-bold text-indigo-700 hover:underline"
+            >
+              Open CBT Reframe in Bot →
+            </Link>
+          </div>
+        </div>
+
+        <div className="glass-card p-5 rounded-2xl border border-teal-100 bg-white shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">5-4-3-2-1 Sensory Grounding</h2>
+              <p className="text-xs text-slate-500">Tap each step as you notice it to anchor out of panic or rumination.</p>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-extrabold">
+              {groundingChecks.filter(Boolean).length}/5 done
+            </span>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2 mt-3">
+            {groundingSteps.map((step, idx) => (
+              <button
+                key={step}
+                type="button"
+                onClick={() =>
+                  setGroundingChecks((prev) => prev.map((v, i) => (i === idx ? !v : v)))
+                }
+                className={`text-left px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 ${
+                  groundingChecks[idx]
+                    ? 'bg-teal-50 border-teal-400 text-teal-900 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center text-[9px] ${
+                  groundingChecks[idx] ? 'bg-teal-600 border-teal-600 text-white' : 'border-slate-400'
+                }`}>
+                  {groundingChecks[idx] ? '✓' : ''}
+                </span>
+                <span>{step}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -340,7 +465,9 @@ export default function Dashboard() {
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 11}} />
                       <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 11}} domain={[0, 100]} />
                       <Tooltip contentStyle={{ borderRadius: '0.75rem', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
                       <Area 
+                        name="Composite Health"
                         type="monotone" 
                         dataKey="score" 
                         stroke="#0d9488" 
@@ -348,6 +475,16 @@ export default function Dashboard() {
                         strokeWidth={3} 
                         dot={{ r: 5, stroke: '#0d9488', strokeWidth: 2, fill: '#fff' }}
                         activeDot={{ r: 7, stroke: '#0d9488', strokeWidth: 2, fill: '#fff' }}
+                      />
+                      <Area
+                        name="Mental Wellness"
+                        type="monotone"
+                        dataKey="mentalScore"
+                        stroke="#4f46e5"
+                        fill="#e0e7ff"
+                        strokeWidth={2.5}
+                        connectNulls
+                        dot={{ r: 4, stroke: '#4f46e5', strokeWidth: 2, fill: '#fff' }}
                       />
                     </AreaChart>
                   </ResponsiveContainer>

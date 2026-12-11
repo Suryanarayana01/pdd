@@ -86,18 +86,18 @@ export function getSuggestedQuestions(results: PredictionResults | null): string
   if (!results) {
     return [
       'What can MindTrack AI Bot help me with?',
+      'Guide me through breathing & CBT grounding',
       'How can I manage stress and improve sleep quality?',
       'What are normal blood pressure and fasting sugar ranges?',
-      'What are signs of a medical or mental health crisis?',
     ];
   }
 
   return [
     'Explain my overall prediction results',
     'Explain my stress, anxiety, and mood wellness scores',
+    'Guide me through breathing & CBT grounding',
     `Why is my diabetes risk ${results.diabetes.riskLevel.toLowerCase()}?`,
     'What does my heart disease risk mean?',
-    'Give me lifestyle and mindfulness tips for my results',
     'What are signs of a medical or mental health crisis?',
   ];
 }
@@ -192,6 +192,26 @@ export function processHealthQuestion(
         '• Body Mass Index (BMI): Healthy target is generally 18.5-24.9 kg/m²',
         '',
         'Your physician may set personalized targets based on age and medical history.',
+      ].join('\n'),
+    };
+  }
+
+  if (
+    q.includes('breathing') ||
+    q.includes('cbt') ||
+    q.includes('grounding') ||
+    q.includes('reframe') ||
+    q.includes('meditation')
+  ) {
+    return {
+      sender: 'ai',
+      content: [
+        'MindTrack Guided Relief & CBT Toolkit:',
+        '• 4-4-4-4 Box Breathing: Inhale slowly through your nose for 4 seconds -> Hold for 4 seconds -> Exhale slowly for 4 seconds -> Rest for 4 seconds. Repeat 4 cycles to lower heart rate & cortisol.',
+        '• 5-4-3-2-1 Grounding: Name 5 things you see, 4 things you can touch, 3 sounds you hear, 2 scents, and 1 calming fact right now.',
+        '• Quick CBT Thought Reframe: Write down the stressful thought -> Ask "What concrete evidence supports or contradicts this?" -> Replace it with one balanced, realistic next action.',
+        '',
+        'You can also start the live Guided Box Breathing timer directly on your MindTrack Dashboard. Need urgent emotional support? Call Tele-MANAS (India) at 14416 anytime.',
       ].join('\n'),
     };
   }

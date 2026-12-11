@@ -85,10 +85,11 @@ fun AIHealthAssistantScreen(
         val list = mutableListOf<String>()
         if (predictionResults != null) {
             list.add("Explain my overall prediction results")
+            list.add("Guide me through breathing & CBT grounding")
             list.add("Why is my diabetes risk ${predictionResults.diabetes.riskLevel.lowercase()}?")
             list.add("What does my heart disease risk mean?")
-            list.add("How can I reduce my blood pressure risk?")
         } else {
+            list.add("Guide me through breathing & CBT grounding")
             list.add("What do my health assessment results mean?")
         }
         list.add("What are signs of a medical emergency?")
@@ -591,6 +592,17 @@ fun processQuestion(
                 "• ${mw.anxietyIndex.title}: ${mw.anxietyIndex.score}% (${mw.anxietyIndex.level})\n" +
                 "• ${mw.moodBalance.title}: ${mw.moodBalance.score}% (${mw.moodBalance.level})\n\n" +
                 "${mw.stressBurnout.recommendation} Need urgent support? Call Tele-MANAS 14416."
+        )
+    }
+
+    if (q.contains("breathing") || q.contains("cbt") || q.contains("grounding") || q.contains("reframe") || q.contains("meditation")) {
+        return ChatMessage(
+            sender = "ai",
+            content = "MindTrack Guided Relief & CBT Toolkit:\n" +
+                "• 4-4-4-4 Box Breathing: Inhale 4s -> Hold 4s -> Exhale 4s -> Rest 4s (repeat 4 cycles).\n" +
+                "• 5-4-3-2-1 Grounding: Name 5 things you see, 4 things you feel, 3 sounds you hear, 2 scents, and 1 calming truth.\n" +
+                "• CBT Thought Reframe: Identify the anxious thought -> list evidence against it -> choose one balanced next step.\n\n" +
+                "Need urgent emotional support? Call Tele-MANAS (India) at 14416 anytime."
         )
     }
 

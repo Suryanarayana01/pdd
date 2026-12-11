@@ -258,13 +258,12 @@ export default function AIPrediction() {
             <div key={domain.title} className="glass-card p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col">
               <div className="flex items-center justify-between gap-2 mb-2 pb-3 border-b border-slate-100">
                 <h3 className="font-bold text-base text-slate-900">{domain.title}</h3>
-                <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full border ${
-                  domain.level === 'High'
-                    ? 'bg-rose-100 text-rose-800 border-rose-200'
-                    : domain.level === 'Moderate'
-                      ? 'bg-amber-100 text-amber-800 border-amber-200'
-                      : 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                }`}>
+                <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full border ${domain.level === 'High'
+                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                  : domain.level === 'Moderate'
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                  }`}>
                   {domain.level}
                 </span>
               </div>
