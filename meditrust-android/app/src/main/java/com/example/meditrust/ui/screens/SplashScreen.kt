@@ -89,7 +89,7 @@ fun SplashScreen(
 
             // App Name
             Text(
-                text = "MediTrust AI",
+                text = "MindTrack AI",
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 color = DarkNavy
@@ -99,7 +99,7 @@ fun SplashScreen(
 
             // Subtitle
             Text(
-                text = "Explainable AI for Predictive Healthcare",
+                text = "AI Mental Wellness & Predictive Healthcare",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF64748B) // Slate 500

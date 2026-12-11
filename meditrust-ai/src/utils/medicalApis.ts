@@ -136,6 +136,13 @@ const PERSONAL_HINT_KEYWORDS = [
   'my stroke',
   'my kidney',
   'my respiratory',
+  'my stress',
+  'my mood',
+  'my anxiety',
+  'my sleep',
+  'my mental',
+  'mental wellness',
+  'sleep mood',
   'overall prediction',
   'overall health',
   'for my vitals',
@@ -151,6 +158,7 @@ const GREETING_WORDS = [
   'good evening',
   'who are you',
   'what can meditrust ai bot help',
+  'what can mindtrack ai bot help',
 ];
 
 const STOP_PHRASES = [

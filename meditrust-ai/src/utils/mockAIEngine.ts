@@ -3,6 +3,7 @@ import {
   buildVitalInterpretations,
   computeBmi,
   evaluateEmergencyRedFlags,
+  evaluateMentalWellness,
   EXPERIMENTAL_ML_BENCHMARKS,
   parseBloodPressureSafe,
   toOptionalNumber,
@@ -448,6 +449,7 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
   const extended = computeExtendedPredictions(data);
   const emergencyEvaluation = evaluateEmergencyRedFlags(data);
   const vitalInterpretations = buildVitalInterpretations(data);
+  const mentalWellness = evaluateMentalWellness(data);
 
   return {
     diabetes: diabetesPrediction,
@@ -458,9 +460,10 @@ export const generatePrediction = (data: AssessmentData): PredictionResults => {
     respiratory: extended.respiratory,
     emergencyEvaluation,
     vitalInterpretations,
+    mentalWellness,
     dateGenerated: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }),
     disclaimer:
-      'Educational & Preventive Screening Only: Outputs represent experimental synthetic-cohort ML or rule-based clinical guideline screening scores—not medical diagnoses.',
+      'Educational & Preventive Screening Only: Outputs represent experimental synthetic-cohort ML or rule-based clinical/behavioral guideline screening scores—not medical diagnoses.',
   };
 };
 
@@ -486,6 +489,7 @@ export const withExtendedPredictions = (
   const extended = computeExtendedPredictions(ctx);
   const emergencyEvaluation = results.emergencyEvaluation || evaluateEmergencyRedFlags(ctx);
   const vitalInterpretations = results.vitalInterpretations || buildVitalInterpretations(ctx);
+  const mentalWellness = results.mentalWellness || evaluateMentalWellness(ctx);
 
   return {
     ...results,
@@ -506,6 +510,7 @@ export const withExtendedPredictions = (
     respiratory: results.respiratory || extended.respiratory,
     emergencyEvaluation,
     vitalInterpretations,
+    mentalWellness,
   };
 };
 

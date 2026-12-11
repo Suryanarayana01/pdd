@@ -41,7 +41,7 @@ export default function AIAssistant() {
       sender: 'ai',
       provider: getConfiguredGeminiKey() ? 'gemini' : 'clinical-engine',
       timestamp: createTimestamp(),
-      content: `Hello ${user?.name?.split(' ')[0] || 'there'}! I am your MediTrust AI Health Assistant powered by Gemini with local clinical fallback. Ask me about your 6 disease risk profiles, contributing factors, symptoms, or preventive steps.`,
+      content: `Hello ${user?.name?.split(' ')[0] || 'there'}! I am your MindTrack AI Health & Mental Wellness Assistant powered by Gemini with local clinical fallback. Ask me about your mood, stress, sleep, 6 physical risk profiles, contributing factors, or preventive steps.`,
     },
   ]);
 
@@ -121,7 +121,7 @@ export default function AIAssistant() {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-                MediTrust AI Health Bot
+                MindTrack AI Health Bot
               </h1>
               <span
                 className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
@@ -206,7 +206,7 @@ export default function AIAssistant() {
       <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 shadow-xs">
         <AlertTriangle size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
         <span>
-          <strong>Educational Disclaimer:</strong> MediTrust AI Bot explains your assessment metrics and preventive wellness tips. It is not a substitute for professional medical diagnosis or emergency care.
+          <strong>Educational Disclaimer:</strong> MindTrack AI Bot explains your mental wellness, behavioral patterns, and assessment metrics. It is not a substitute for professional medical or psychiatric diagnosis or emergency care.
         </span>
       </div>
 
@@ -293,7 +293,7 @@ export default function AIAssistant() {
           {isThinking && (
             <div className="flex items-center gap-2 text-xs font-semibold text-teal-700 px-2">
               <div className="w-4 h-4 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
-              <span>MediTrust AI is analyzing your question...</span>
+              <span>MindTrack AI is analyzing your question...</span>
             </div>
           )}
         </div>
@@ -330,8 +330,8 @@ export default function AIAssistant() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Gemini about diabetes, stroke, kidney, respiratory, or vitals..."
-            aria-label="Ask MediTrust AI Bot"
+            placeholder="Ask Gemini about stress, mood, sleep, diabetes, heart risk, or vitals..."
+            aria-label="Ask MindTrack AI Bot"
             className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
           />
           <button

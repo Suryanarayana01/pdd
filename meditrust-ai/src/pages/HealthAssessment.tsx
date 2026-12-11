@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check, CheckCircle2, Microscope } from 'lucide-react';
+import { ArrowRight, FileText, Activity, AlertCircle, ChevronDown, Check, CheckCircle2, Microscope, Brain } from 'lucide-react';
 import { useHealthContext } from '../context/HealthContext';
 import type { AssessmentData, PredictionResults } from '../context/HealthContext';
 import { generatePrediction, withExtendedPredictions } from '../utils/mockAIEngine';
@@ -31,8 +31,38 @@ const defaultData: AssessmentData = {
   medicationHistory: '',
   strokeTiaHistory: false,
   atrialFibrillationHistory: false,
-  respiratoryHistory: ''
+  respiratoryHistory: '',
+  moodState: 'Balanced / Neutral',
+  stressLevel: 4,
+  sleepHours: '7',
+  sleepQuality: 'Restful',
+  socialEngagement: 'Moderate',
+  focusEnergy: 'Moderate',
+  behavioralTriggers: ''
 };
+
+const MOOD_OPTIONS = [
+  'Calm & Positive',
+  'Balanced / Neutral',
+  'Stressed / Overwhelmed',
+  'Anxious / Restless',
+  'Low / Depressed',
+  'Irritable / Exhausted',
+];
+
+const SLEEP_QUALITY_OPTIONS = ['Restful', 'Light / Fragmented', 'Poor / Insomnia'];
+const SOCIAL_OPTIONS = ['Active & Connected', 'Moderate', 'Withdrawn / Isolated'];
+const FOCUS_OPTIONS = ['High Focus & Energy', 'Moderate', 'Low Motivation / Brain Fog'];
+
+const MENTAL_BEHAVIORAL_INDICATORS = [
+  'Persistent Sadness or Hopelessness',
+  'Excessive Worry or Panic',
+  'Loss of Interest (Anhedonia)',
+  'Emotional Exhaustion / Burnout',
+  'Difficulty Concentrating',
+  'Social Withdrawal',
+  'Self-Harm or Crisis Thoughts',
+];
 
 const SYMPTOMS_LIST = [
   'Headache',
@@ -385,8 +415,8 @@ export default function HealthAssessment() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <div className="text-center mb-10">
-        <h1 className="text-3xl font-bold text-slate-900">Health Assessment</h1>
-        <p className="text-slate-600 mt-2">Complete this form to get a personalized AI health prediction.</p>
+        <h1 className="text-3xl font-bold text-slate-900">Mental Wellness &amp; Health Assessment</h1>
+        <p className="text-slate-600 mt-2">Log your real-time mood, stress, sleep, behavioral signals, and clinical vitals for unified MindTrack AI analysis.</p>
       </div>
 
       <form onSubmit={handleSubmit} noValidate>
@@ -618,6 +648,152 @@ export default function HealthAssessment() {
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+
+        {/* Section 2B: Real-Time Mental Health, Mood & Behavioral Check-In */}
+        <div className="glass-card p-8 rounded-2xl mb-8 relative z-10 border border-teal-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <Brain className="text-teal-600" /> Real-Time Mood, Stress &amp; Behavioral Check-In
+            </h2>
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+              MindTrack Mental Telemetry
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mb-6">
+            Tracks daily mood, perceived stress, sleep hygiene, social engagement, and behavioral cues in real time alongside your physical vitals.
+          </p>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">Current Mood State</label>
+              <div className="flex flex-wrap gap-2">
+                {MOOD_OPTIONS.map((mood) => (
+                  <button
+                    key={mood}
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, moodState: mood }))}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      (formData.moodState || 'Balanced / Neutral') === mood
+                        ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {mood}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+          <div className="grid md:grid-cols-2 gap-5 mb-5">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Perceived Stress Level: <span className="font-bold text-teal-700">{formData.stressLevel ?? 4}/10</span>
+              </label>
+              <input
+                type="range"
+                min={1}
+                max={10}
+                value={formData.stressLevel ?? 4}
+                onChange={(e) => setFormData(prev => ({ ...prev, stressLevel: Number(e.target.value) }))}
+                className="w-full accent-teal-600 cursor-pointer"
+              />
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>1 (Calm)</span>
+                <span>5 (Moderate)</span>
+                <span>10 (Overwhelmed)</span>
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Focus &amp; Mental Energy</label>
+              <select
+                name="focusEnergy"
+                value={formData.focusEnergy ?? 'Moderate'}
+                onChange={handleInputChange}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none"
+              >
+                {FOCUS_OPTIONS.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Sleep Duration (hours / night)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={0}
+                max={24}
+                name="sleepHours"
+                placeholder="Ref: 7 - 9 hrs"
+                value={formData.sleepHours ?? '7'}
+                onChange={handleInputChange}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Sleep Quality</label>
+              <select
+                name="sleepQuality"
+                value={formData.sleepQuality ?? 'Restful'}
+                onChange={handleInputChange}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none"
+              >
+                {SLEEP_QUALITY_OPTIONS.map((q) => (
+                  <option key={q} value={q}>{q}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Social Engagement</label>
+              <select
+                name="socialEngagement"
+                value={formData.socialEngagement ?? 'Moderate'}
+                onChange={handleInputChange}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none"
+              >
+                {SOCIAL_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Recent Behavioral Triggers / Notes (Optional)</label>
+              <input
+                type="text"
+                name="behavioralTriggers"
+                placeholder="e.g. Exam deadlines, workload, screen fatigue"
+                value={formData.behavioralTriggers ?? ''}
+                onChange={handleInputChange}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
+              Mental &amp; Behavioral Indicators (Optional Multi-Select)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {MENTAL_BEHAVIORAL_INDICATORS.map((indicator) => (
+                <label
+                  key={indicator}
+                  className={`flex items-center p-2.5 border rounded-xl cursor-pointer transition-colors ${
+                    formData.symptoms.includes(indicator)
+                      ? 'bg-teal-50 border-teal-500'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={formData.symptoms.includes(indicator)}
+                    onChange={() => handleSymptomToggle(indicator)}
+                    className="w-4 h-4 shrink-0 text-teal-600 focus:ring-teal-500 border-slate-300 rounded"
+                  />
+                  <span className="ml-2 text-xs font-medium text-slate-700 leading-snug">{indicator}</span>
+                </label>
+              ))}
             </div>
           </div>
         </div>

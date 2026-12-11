@@ -96,7 +96,14 @@ data class AssessmentData(
     val medicationHistory: String = "",
     val strokeTiaHistory: Boolean = false,
     val atrialFibrillationHistory: Boolean = false,
-    val respiratoryHistory: String = ""
+    val respiratoryHistory: String = "",
+    val moodState: String = "Balanced / Neutral",
+    val stressLevel: Int = 4,
+    val sleepHours: String = "7",
+    val sleepQuality: String = "Restful",
+    val socialEngagement: String = "Moderate",
+    val focusEnergy: String = "Moderate",
+    val behavioralTriggers: String = ""
 ) {
     fun clinicalDetailsToJson(): JSONObject {
         return JSONObject().apply {
@@ -115,6 +122,13 @@ data class AssessmentData(
             put("strokeTiaHistory", strokeTiaHistory)
             put("atrialFibrillationHistory", atrialFibrillationHistory)
             put("respiratoryHistory", respiratoryHistory)
+            put("moodState", moodState)
+            put("stressLevel", stressLevel)
+            put("sleepHours", sleepHours)
+            put("sleepQuality", sleepQuality)
+            put("socialEngagement", socialEngagement)
+            put("focusEnergy", focusEnergy)
+            put("behavioralTriggers", behavioralTriggers)
         }
     }
 
@@ -145,6 +159,13 @@ data class AssessmentData(
             put("strokeTiaHistory", strokeTiaHistory)
             put("atrialFibrillationHistory", atrialFibrillationHistory)
             put("respiratoryHistory", respiratoryHistory)
+            put("moodState", moodState)
+            put("stressLevel", stressLevel)
+            put("sleepHours", sleepHours)
+            put("sleepQuality", sleepQuality)
+            put("socialEngagement", socialEngagement)
+            put("focusEnergy", focusEnergy)
+            put("behavioralTriggers", behavioralTriggers)
         }
     }
 
@@ -182,7 +203,14 @@ data class AssessmentData(
                 medicationHistory = json.optString("medicationHistory", ""),
                 strokeTiaHistory = json.optBoolean("strokeTiaHistory", false),
                 atrialFibrillationHistory = json.optBoolean("atrialFibrillationHistory", false),
-                respiratoryHistory = json.optString("respiratoryHistory", "")
+                respiratoryHistory = json.optString("respiratoryHistory", ""),
+                moodState = json.optString("moodState", "Balanced / Neutral").ifBlank { "Balanced / Neutral" },
+                stressLevel = json.optInt("stressLevel", 4),
+                sleepHours = json.optString("sleepHours", "7").ifBlank { "7" },
+                sleepQuality = json.optString("sleepQuality", "Restful").ifBlank { "Restful" },
+                socialEngagement = json.optString("socialEngagement", "Moderate").ifBlank { "Moderate" },
+                focusEnergy = json.optString("focusEnergy", "Moderate").ifBlank { "Moderate" },
+                behavioralTriggers = json.optString("behavioralTriggers", "")
             )
         }
     }

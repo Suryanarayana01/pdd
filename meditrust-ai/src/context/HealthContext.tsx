@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useAuth } from './AuthContext';
 import { supabase } from '../supabase';
 import { STORAGE_KEYS } from '../utils/authStorage';
-import type { EmergencyEvaluation, MLValidationMetrics, VitalInterpretations } from '../utils/clinicalEvaluation';
+import type { EmergencyEvaluation, MentalWellnessEvaluation, MLValidationMetrics, VitalInterpretations } from '../utils/clinicalEvaluation';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'db-not-created' | 'offline';
 
@@ -33,6 +33,14 @@ export interface AssessmentData {
   strokeTiaHistory?: boolean;
   atrialFibrillationHistory?: boolean;
   respiratoryHistory?: string;
+  // Mental health, mood & behavioral real-time monitoring inputs
+  moodState?: string;
+  stressLevel?: number | string;
+  sleepHours?: number | string;
+  sleepQuality?: string;
+  socialEngagement?: string;
+  focusEnergy?: string;
+  behavioralTriggers?: string;
 }
 
 export interface RiskPrediction {
@@ -65,6 +73,7 @@ export interface PredictionResults {
   respiratory?: RiskPrediction;
   emergencyEvaluation?: EmergencyEvaluation;
   vitalInterpretations?: VitalInterpretations;
+  mentalWellness?: MentalWellnessEvaluation;
   dateGenerated?: string;
   disclaimer?: string;
 }
@@ -176,6 +185,13 @@ function extractClinicalDetails(data: AssessmentData): Partial<AssessmentData> {
     strokeTiaHistory: Boolean(data.strokeTiaHistory),
     atrialFibrillationHistory: Boolean(data.atrialFibrillationHistory),
     respiratoryHistory: data.respiratoryHistory || '',
+    moodState: data.moodState || 'Balanced / Neutral',
+    stressLevel: data.stressLevel ?? '',
+    sleepHours: data.sleepHours ?? '',
+    sleepQuality: data.sleepQuality || 'Restful',
+    socialEngagement: data.socialEngagement || 'Moderate',
+    focusEnergy: data.focusEnergy || 'Moderate',
+    behavioralTriggers: data.behavioralTriggers || '',
   };
 }
 
@@ -208,6 +224,13 @@ function rowToRecord(row: SupabaseAssessmentRow, email: string): HealthAssessmen
     strokeTiaHistory: Boolean(details.strokeTiaHistory),
     atrialFibrillationHistory: Boolean(details.atrialFibrillationHistory),
     respiratoryHistory: details.respiratoryHistory ?? '',
+    moodState: details.moodState ?? 'Balanced / Neutral',
+    stressLevel: details.stressLevel ?? '',
+    sleepHours: details.sleepHours ?? '',
+    sleepQuality: details.sleepQuality ?? 'Restful',
+    socialEngagement: details.socialEngagement ?? 'Moderate',
+    focusEnergy: details.focusEnergy ?? 'Moderate',
+    behavioralTriggers: details.behavioralTriggers ?? '',
   };
   const createdAt = row.created_at || new Date().toISOString();
   const dateFormatted =

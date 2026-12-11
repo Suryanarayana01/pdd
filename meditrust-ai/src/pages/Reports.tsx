@@ -3,7 +3,7 @@ import { useHealthContext } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
 import type { AssessmentData, PredictionResults } from '../context/HealthContext';
 import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
-import { buildVitalInterpretations, computeBmi, evaluateEmergencyRedFlags, toOptionalNumber } from '../utils/clinicalEvaluation';
+import { buildVitalInterpretations, computeBmi, evaluateEmergencyRedFlags, evaluateMentalWellness, toOptionalNumber } from '../utils/clinicalEvaluation';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { useState, useRef } from 'react';
@@ -112,14 +112,14 @@ export default function Reports() {
             heightLeft -= pageHeight;
           }
 
-          // Strict requirement: Filename must be MediTrust_AI_Report.pdf
-          pdf.save('MediTrust_AI_Report.pdf');
+          // Strict requirement: Filename must be MindTrack_AI_Report.pdf
+          pdf.save('MindTrack_AI_Report.pdf');
           void recordReportExport({
             assessmentId: report.id,
-            filename: 'MediTrust_AI_Report.pdf',
+            filename: 'MindTrack_AI_Report.pdf',
           });
           
-          setStatusMessage('Health Report downloaded successfully: MediTrust_AI_Report.pdf');
+          setStatusMessage('Health Report downloaded successfully: MindTrack_AI_Report.pdf');
           setStatusType('success');
         } else {
           throw new Error('Report template reference is unavailable');
@@ -205,7 +205,7 @@ export default function Reports() {
                   </>
                 ) : (
                   <>
-                    <FileDown size={16} /> Download MediTrust_AI_Report.pdf
+                    <FileDown size={16} /> Download MindTrack_AI_Report.pdf
                   </>
                 )}
               </button>
@@ -290,6 +290,24 @@ export default function Reports() {
                       <span className="text-teal-700 font-semibold">{selVitals.heartRate.category}</span>
                     </div>
                   </div>
+                  {(() => {
+                    const selMental = selectedReport.predictionResults.mentalWellness || evaluateMentalWellness(selectedReport.assessmentData);
+                    return (
+                      <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-slate-900">Mental Wellness Index: {selMental.overallWellnessScore}/100</span>
+                          <span className="text-slate-600 ml-2">
+                            Mood: {selectedReport.assessmentData.moodState || 'Balanced / Neutral'} | Stress: {selectedReport.assessmentData.stressLevel ?? 4}/10 | Sleep: {selectedReport.assessmentData.sleepHours || '7'}h
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-white border border-teal-200 text-teal-800">Stress &amp; Burnout: {selMental.stressBurnout.score}%</span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-teal-200 text-teal-800">Anxiety: {selMental.anxietyIndex.score}%</span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-teal-200 text-teal-800">Mood Risk: {selMental.moodBalance.score}%</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })()}
@@ -466,9 +484,9 @@ export default function Reports() {
               {/* 1-2. Header, Assessment Date & Report ID */}
               <div style={{ paddingBottom: '16px', marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderBottom: '3px solid #0d9488' }}>
                 <div>
-                  <h1 style={{ fontSize: '24px', fontWeight: 'bold', margin: '0', color: '#0f172a', letterSpacing: '-0.5px' }}>MediTrust AI</h1>
+                  <p style={{ fontSize: '24px', fontWeight: 'bold', margin: '0', color: '#0f172a', letterSpacing: '-0.5px' }}>MindTrack AI</p>
                   <p style={{ margin: '3px 0 0 0', fontSize: '12px', color: '#0d9488', fontWeight: 'bold' }}>
-                    Explainable Artificial Intelligence for Predictive Health Care
+                    AI Mental Wellness Monitoring &amp; Explainable Predictive Health Care
                   </p>
                   <p style={{ margin: '2px 0 0 0', fontSize: '10px', color: '#64748b' }}>
                     Preventive Screening Report — Non-Diagnostic Decision Support
@@ -560,6 +578,42 @@ export default function Reports() {
                 </div>
               </div>
 
+              {/* 2B. Real-Time Mental Wellness & Behavioral Assessment */}
+              {(() => {
+                const mw = activeReportData.predictionResults.mentalWellness || evaluateMentalWellness(ad);
+                return (
+                  <div style={{ marginBottom: '16px' }}>
+                    <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 8px 0', backgroundColor: '#f0fdfa', color: '#0f172a', borderRadius: '5px', borderLeft: '4px solid #0d9488' }}>
+                      2B. Real-Time Mental Wellness &amp; Behavioral Summary (Wellness Index: {mw.overallWellnessScore}/100)
+                    </h2>
+                    <table style={{ width: '100%', fontSize: '10px', borderCollapse: 'collapse', marginBottom: '6px' }}>
+                      <tbody>
+                        <tr>
+                          <td style={{ padding: '2.5px 0', width: '25%', color: '#64748b' }}>Current Mood / Focus:</td>
+                          <td style={{ padding: '2.5px 0', width: '25%', fontWeight: 'bold' }}>{ad.moodState || 'Balanced / Neutral'} / {ad.focusEnergy ?? 'Moderate'}</td>
+                          <td style={{ padding: '2.5px 0', width: '25%', color: '#64748b' }}>Stress / Sleep:</td>
+                          <td style={{ padding: '2.5px 0', width: '25%', fontWeight: 'bold' }}>{ad.stressLevel ?? '4'}/10 | {ad.sleepHours || '7'}h ({ad.sleepQuality || 'Restful'})</td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: '2.5px 0', color: '#64748b' }}>Stress &amp; Burnout / Anxiety:</td>
+                          <td style={{ padding: '2.5px 0', fontWeight: 'bold' }}>{mw.stressBurnout.score}% ({mw.stressBurnout.level}) / {mw.anxietyIndex.score}% ({mw.anxietyIndex.level})</td>
+                          <td style={{ padding: '2.5px 0', color: '#64748b' }}>Mood Risk / Social:</td>
+                          <td style={{ padding: '2.5px 0', fontWeight: 'bold' }}>{mw.moodBalance.score}% ({mw.moodBalance.level}) / {ad.socialEngagement || 'Regular'}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    {ad.behavioralTriggers && (
+                      <p style={{ margin: '0 0 4px 0', fontSize: '9.5px', color: '#334155' }}>
+                        <strong>Behavioral Triggers / Notes:</strong> {ad.behavioralTriggers}
+                      </p>
+                    )}
+                    <p style={{ margin: '0', fontSize: '9px', color: '#0f766e' }}>
+                      <strong>Sleep &amp; Mental Guidance:</strong> {mw.sleepSummary} {mw.stressBurnout.recommendation} (24/7 Support: Tele-MANAS India 14416).
+                    </p>
+                  </div>
+                );
+              })()}
+
               {/* 10. Optional Laboratory & History Measurements */}
               <div style={{ marginBottom: '16px' }}>
                 <h2 style={{ fontSize: '12.5px', fontWeight: 'bold', padding: '6px 10px', margin: '0 0 8px 0', backgroundColor: '#f1f5f9', color: '#0f172a', borderRadius: '5px' }}>
@@ -650,7 +704,7 @@ export default function Reports() {
               {/* 18-19. Limitations Disclaimer & Clinical References */}
               <div style={{ paddingTop: '10px', borderTop: '2px solid #e2e8f0', fontSize: '9px', color: '#475569', lineHeight: '1.45' }}>
                 <p style={{ margin: '0 0 4px 0', color: '#0f172a' }}>
-                  <strong>Medical Limitations &amp; Disclaimer:</strong> MediTrust AI provides experimental educational risk screening, not medical diagnoses, treatment prescriptions, or instructions to change prescribed medication. Machine learning models were trained on a synthetic 1,500-row dataset and are not externally validated on real patient cohorts. Consult a qualified clinician for evaluation. For medical emergencies in India, call <strong>112</strong>.
+                  <strong>Medical Limitations &amp; Disclaimer:</strong> MindTrack AI provides experimental educational mental wellness and clinical risk screening, not medical diagnoses, psychiatric diagnoses, treatment prescriptions, or instructions to change prescribed medication. Machine learning models were trained on a synthetic 1,500-row dataset and are not externally validated on real patient cohorts. Consult a qualified clinician for evaluation. For medical emergencies in India call <strong>112</strong>; for mental health crisis support call <strong>Tele-MANAS 14416</strong>.
                 </p>
                 <p style={{ margin: '0', color: '#64748b' }}>
                   <strong>Clinical References:</strong> WHO BMI Classification (https://www.who.int/) | ACC/AHA High Blood Pressure Guideline (https://www.heart.org/) | ADA Standards of Care in Diabetes (https://diabetesjournals.org/) | KDIGO CKD Evaluation (https://kdigo.org/) | GOLD COPD Strategy (https://goldcopd.org/) | MedlinePlus Health Topics (https://medlineplus.gov/)

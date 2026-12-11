@@ -130,7 +130,7 @@ fun MediTrustHeader(
                 MedicalLogo()
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "MediTrust AI",
+                    text = "MindTrack AI",
                     fontWeight = FontWeight.ExtraBold,
                     color = DarkNavy,
                     fontSize = 22.sp

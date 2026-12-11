@@ -16,7 +16,7 @@ export default function LandingPage() {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-teal-500"></span>
             </span>
-            Next-Gen Predictive Healthcare
+            Next-Gen Mental &amp; Predictive Healthcare
           </div>
           <h1 className="text-5xl md:text-7xl font-extrabold text-slate-900 tracking-tight mb-8">
             Understand Your Health with <br className="hidden md:block" />
@@ -25,7 +25,7 @@ export default function LandingPage() {
             </span>
           </h1>
           <p className="max-w-2xl mx-auto text-xl text-slate-600 mb-10">
-            MediTrust AI analyzes your symptoms and history to predict potential health risks. We don't just give you a score—we explain exactly why, so you can take control of your health.
+            MindTrack AI monitors your mood, stress, sleep, behavior, and clinical vitals in real time using Explainable AI—delivering personalized mental wellness and predictive health insights across Web and Android.
           </p>
           
           {loading ? (
@@ -65,8 +65,8 @@ export default function LandingPage() {
       <section className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
-            <h2 className="text-3xl font-bold text-slate-900 mb-4">Why Choose MediTrust AI?</h2>
-            <p className="text-slate-600 max-w-2xl mx-auto">Our platform combines cutting-edge predictive models with transparent reporting to give you peace of mind and actionable insights.</p>
+            <h2 className="text-3xl font-bold text-slate-900 mb-4">Why Choose MindTrack AI?</h2>
+            <p className="text-slate-600 max-w-2xl mx-auto">Our cross-platform system pairs real-time AI mood and behavioral tracking with transparent clinical risk screening to support whole-person wellness.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-8">
             <div className="glass-card p-8 rounded-2xl hover:-translate-y-2 transition-transform duration-300">
@@ -101,7 +101,7 @@ export default function LandingPage() {
         
         <div className="max-w-4xl mx-auto px-4 text-center relative z-10">
           <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">Take Control of Your Health Journey</h2>
-          <p className="text-slate-300 text-lg mb-10">Join thousands of users who are using MediTrust AI to proactively manage their health and prevent future complications.</p>
+          <p className="text-slate-300 text-lg mb-10">Join users leveraging MindTrack AI to monitor mental wellness, track stress and sleep, and proactively manage long-term health.</p>
           <Link to={isAuthenticated ? "/assessment" : "/register"} className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-xl transition-all shadow-xl hover:-translate-y-1">
             {isAuthenticated ? 'Start Health Assessment' : 'Create Your Free Account'}
           </Link>

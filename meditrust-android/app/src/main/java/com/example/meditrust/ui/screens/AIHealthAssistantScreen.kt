@@ -76,7 +76,7 @@ fun AIHealthAssistantScreen(
             ChatMessage(
                 sender = "ai",
                 provider = if (activeApiKey.isNotBlank()) "gemini" else "clinical-engine",
-                content = "Hello! I am your MediTrust AI Health Assistant powered by Gemini with local clinical fallback. Ask me about your 6 disease risk profiles, symptoms, or preventive steps."
+                content = "Hello! I am your MindTrack AI Mental Wellness & Health Assistant powered by Gemini with local clinical fallback. Ask me about mood, stress, sleep, 6 physical risk profiles, symptoms, or preventive steps."
             )
         )
     }
@@ -368,6 +368,7 @@ suspend fun askGeminiOrFallback(
     val emergencyKeywords = listOf(
         "chest pain", "shortness of breath", "dizziness", "heart attack", "stroke",
         "paralysis", "bleeding", "unconscious", "cannot breathe", "fainting",
+        "self-harm", "crisis thoughts", "suicide", "kill myself",
         "seizure", "numbness", "severe pain"
     )
     if (emergencyKeywords.any { q.contains(it) }) {
@@ -395,7 +396,8 @@ suspend fun askGeminiOrFallback(
                         .joinToString("\n") { (label, pred) ->
                             "- $label: ${pred.riskPercentage}% (${pred.riskLevel}) | ${pred.primaryInsight}"
                         }
-                    "Patient Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, HR ${assessment.heartRate} bpm, Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}, Symptoms=${assessment.symptoms.joinToString(", ").ifBlank { "None" }}\nAI Risk Predictions:\n$allConditions"
+                    val mw = com.example.meditrust.utils.ClinicalEvaluation.evaluateMentalWellness(assessment)
+                    "Patient Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BP ${assessment.bloodPressure} mmHg, Glucose ${assessment.bloodSugar} mg/dL, HR ${assessment.heartRate} bpm, Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}, Mood=${assessment.moodState}, Stress=${assessment.stressLevel}/10, Sleep=${assessment.sleepHours}h (${assessment.sleepQuality}), Focus=${assessment.focusEnergy}, MentalWellness=${mw.overallWellnessScore}/100, Symptoms=${assessment.symptoms.joinToString(", ").ifBlank { "None" }}\nAI Risk Predictions:\n$allConditions"
                 } else {
                     "No health assessment submitted yet."
                 }
@@ -406,7 +408,7 @@ suspend fun askGeminiOrFallback(
                     "$who: ${m.content}"
                 }
 
-                val safetyInstruction = "You are MediTrust AI Health Assistant for patients. Use the assessment context and verified MedlinePlus/openFDA references provided below. Never provide definitive diagnoses, prescribe dosages, or tell patients to stop prescribed medication. Clearly state that openFDA adverse event reports do not prove causation. If external lookup returned no matching record for a medicine or disease, clearly say so instead of inventing medical facts. Include source URLs when provided."
+                val safetyInstruction = "You are MindTrack AI Mental Wellness & Health Assistant for patients. Use the patient mood/stress/sleep telemetry, physical assessment context, and verified MedlinePlus/openFDA references provided below. Never provide definitive diagnoses, prescribe dosages, or tell patients to stop prescribed medication. Clearly state that openFDA adverse event reports do not prove causation. If external lookup returned no matching record for a medicine or disease, clearly say so instead of inventing medical facts. Include source URLs when provided."
 
                 val payload = JSONObject().apply {
                     put("system_instruction", JSONObject().apply {
@@ -564,11 +566,32 @@ fun processQuestion(
     val greetingKeywords = listOf("hello", "hi", "hey", "good morning", "good afternoon", "good evening", "help", "who are you")
     if (greetingKeywords.any { q == it || q.startsWith("$it ") }) {
         val greetText = if (results != null) {
-            "Hello! I am your MediTrust AI Health Assistant. I have your latest risk predictions ready (Diabetes ${results.diabetes.riskPercentage}%, Hypertension ${results.hypertension.riskPercentage}%, Heart Disease ${results.heartDisease.riskPercentage}%). You can also ask about diseases/symptoms (MedlinePlus) or medications (openFDA)."
+            "Hello! I am your MindTrack AI Mental Wellness & Health Assistant. I have your latest check-in ready (Diabetes ${results.diabetes.riskPercentage}%, Hypertension ${results.hypertension.riskPercentage}%, Heart Disease ${results.heartDisease.riskPercentage}%). Ask about mood, stress, sleep, diseases/symptoms (MedlinePlus), or medications (openFDA)."
         } else {
-            "Hello! I am your MediTrust AI Health Assistant. I can explain Diabetes, Hypertension, and Heart Disease risk factors, look up diseases/symptoms via MedlinePlus and medication info via openFDA, or share normal vital ranges."
+            "Hello! I am your MindTrack AI Mental Wellness & Health Assistant. I track real-time mood, stress, sleep, and behavioral triggers alongside 6 clinical conditions. You can also look up MedlinePlus & openFDA references."
         }
         return ChatMessage(sender = "ai", content = greetText)
+    }
+
+    // 2B. Mental health / mood / stress / sleep crisis or guidance
+    if (q.contains("self-harm") || q.contains("suicide") || q.contains("kill myself") || q.contains("crisis thoughts")) {
+        return ChatMessage(
+            sender = "ai",
+            isEmergency = true,
+            content = "URGENT MENTAL HEALTH CRISIS ALERT: Please call Tele-MANAS (India) at 14416 or 1800-891-4416 immediately for free 24/7 confidential counselor support, or dial 112."
+        )
+    }
+    if ((q.contains("mood") || q.contains("stress") || q.contains("anxiety") || q.contains("sleep") || q.contains("burnout") || q.contains("mental")) && assessment != null) {
+        val mw = com.example.meditrust.utils.ClinicalEvaluation.evaluateMentalWellness(assessment)
+        return ChatMessage(
+            sender = "ai",
+            content = "MindTrack Mental Wellness Summary (Wellness Index: ${mw.overallWellnessScore}/100):\n" +
+                "• Mood: ${assessment.moodState} | Stress: ${assessment.stressLevel}/10 | Sleep: ${assessment.sleepHours}h (${assessment.sleepQuality})\n" +
+                "• ${mw.stressBurnout.title}: ${mw.stressBurnout.score}% (${mw.stressBurnout.level})\n" +
+                "• ${mw.anxietyIndex.title}: ${mw.anxietyIndex.score}% (${mw.anxietyIndex.level})\n" +
+                "• ${mw.moodBalance.title}: ${mw.moodBalance.score}% (${mw.moodBalance.level})\n\n" +
+                "${mw.stressBurnout.recommendation} Need urgent support? Call Tele-MANAS 14416."
+        )
     }
 
     // 3. Normal reference ranges check

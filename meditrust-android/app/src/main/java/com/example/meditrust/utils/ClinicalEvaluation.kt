@@ -7,8 +7,29 @@ import kotlin.math.pow
 data class EmergencyEvaluation(
     val isEmergency: Boolean = false,
     val emergencyNumber: String = "112",
+    val mentalHealthHelpline: String? = null,
+    val isMentalCrisis: Boolean = false,
     val alerts: List<String> = emptyList(),
     val message: String = ""
+)
+
+data class MentalWellnessDomain(
+    val title: String,
+    val score: Int,
+    val level: String,
+    val predictionMethod: String,
+    val primaryInsight: String,
+    val recommendation: String,
+    val contributingFactors: List<com.example.meditrust.model.ContributingFactor>,
+    val limitations: String
+)
+
+data class MentalWellnessEvaluation(
+    val overallWellnessScore: Int,
+    val stressBurnout: MentalWellnessDomain,
+    val anxietyIndex: MentalWellnessDomain,
+    val moodBalance: MentalWellnessDomain,
+    val sleepSummary: String
 )
 
 data class BmiClassification(
@@ -276,16 +297,194 @@ object ClinicalEvaluation {
             alerts.add("Critical blood glucose level (${sugar.toInt()} mg/dL)")
         }
 
+        val hasSelfHarm = lowerSymptoms.any { it.contains("self-harm") || it.contains("crisis thoughts") || it.contains("suicide") }
+        val isSevereMentalDistress = data.moodState == "Low / Depressed" && data.stressLevel >= 9 &&
+            lowerSymptoms.any { it.contains("excessive worry") || it.contains("panic") }
+        val isMentalCrisis = hasSelfHarm || isSevereMentalDistress
+        if (hasSelfHarm) {
+            alerts.add("Crisis thoughts reported — confidential 24/7 support is available right now via Tele-MANAS (14416 / 1800-891-4416).")
+        } else if (isSevereMentalDistress) {
+            alerts.add("Severe acute emotional distress detected — speak with a Tele-MANAS counselor (14416) or healthcare professional today.")
+        }
+
         val isEmergency = alerts.isNotEmpty()
         return EmergencyEvaluation(
             isEmergency = isEmergency,
             emergencyNumber = "112",
+            mentalHealthHelpline = if (isMentalCrisis) "14416" else null,
+            isMentalCrisis = isMentalCrisis,
             alerts = alerts,
             message = if (isEmergency) {
-                "URGENT SAFETY WARNING: Call emergency services (112 in India) or visit the nearest emergency department immediately. Do NOT wait for or rely on a low screening score."
+                if (isMentalCrisis) {
+                    "URGENT SAFETY WARNING: Call Tele-MANAS at 14416 (free 24/7 mental health crisis support in India) or emergency services (112) right now. You are not alone."
+                } else {
+                    "URGENT SAFETY WARNING: Call emergency services (112 in India) or visit the nearest emergency department immediately. Do NOT wait for or rely on a low screening score."
+                }
             } else {
                 ""
             }
+        )
+    }
+
+    fun evaluateMentalWellness(data: AssessmentData): MentalWellnessEvaluation {
+        val symptoms = data.symptoms.toSet()
+        val stressNum = data.stressLevel.coerceIn(1, 10)
+        val sleepHrs = parseOptionalDouble(data.sleepHours)
+        val mood = data.moodState.ifBlank { "Balanced / Neutral" }
+        val sleepQual = data.sleepQuality.ifBlank { "Restful" }
+        val social = data.socialEngagement.ifBlank { "Moderate" }
+        val focus = data.focusEnergy.ifBlank { "Moderate" }
+        val exercise = data.exerciseFrequency.ifBlank { "Weekly" }
+
+        val exerciseProtective = when (exercise) {
+            "Daily" -> -15
+            "3–5 times per week", "3-5 times per week" -> -10
+            "Weekly" -> -4
+            else -> 10
+        }
+
+        fun clampScore(v: Double): Int = v.toInt().coerceIn(5, 95)
+        fun getLevel(s: Int): String = if (s < 35) "Low" else if (s < 68) "Moderate" else "High"
+
+        val moodStressMod = when (mood) {
+            "Stressed / Overwhelmed" -> 20
+            "Irritable / Exhausted" -> 18
+            "Anxious / Restless" -> 14
+            "Low / Depressed" -> 12
+            "Calm & Positive" -> -10
+            else -> 0
+        }
+        val burnoutSymMod = (if (symptoms.contains("Emotional Exhaustion / Burnout")) 16 else 0) +
+            (if (symptoms.contains("Headache")) 6 else 0)
+        val stressScore = clampScore(12.0 + (stressNum * 6) * 0.8 + moodStressMod + burnoutSymMod + exerciseProtective)
+
+        val stressDomain = MentalWellnessDomain(
+            title = "Stress & Burnout Index",
+            score = stressScore,
+            level = getLevel(stressScore),
+            predictionMethod = "Behavioral & Lifestyle Screening (PSS-Informed)",
+            primaryInsight = if (stressScore >= 68) {
+                "Elevated stress load ($stressNum/10) with \"$mood\" mood suggests high daily burnout strain."
+            } else if (stressScore >= 35) {
+                "Moderate perceived stress signals detected; structured recovery breaks and sleep consistency can help."
+            } else {
+                "Stress and behavioral load indicators appear well regulated."
+            },
+            recommendation = if (stressScore >= 68) {
+                "Schedule daily unstructured recovery intervals, reduce evening screen load, and consider talking with a counselor."
+            } else {
+                "Maintain regular physical movement, paced breathing exercises, and balanced work-rest boundaries."
+            },
+            contributingFactors = listOf(
+                com.example.meditrust.model.ContributingFactor("Perceived Stress Scale", (stressNum - 4) * 4, if (stressNum >= 6) "#f43f5e" else "#10b981", "Self-reported stress level of $stressNum/10."),
+                com.example.meditrust.model.ContributingFactor("Current Mood State", moodStressMod, if (moodStressMod > 0) "#f59e0b" else "#10b981", "Current reported mood: $mood."),
+                com.example.meditrust.model.ContributingFactor("Physical Activity", exerciseProtective, if (exerciseProtective < 0) "#10b981" else "#f59e0b", "Exercise routine ($exercise) helps regulate stress cortisol.")
+            ),
+            limitations = "Screening index informed by Perceived Stress Scale concepts; does not replace licensed psychological evaluation."
+        )
+
+        val worryMod = (if (symptoms.contains("Excessive Worry or Panic")) 25 else 0) +
+            (if (symptoms.contains("Palpitations")) 10 else 0) +
+            (if (symptoms.contains("Difficulty Sleeping (Insomnia)") || sleepQual == "Poor / Insomnia") 12 else 0)
+        val anxMoodMod = when (mood) {
+            "Anxious / Restless" -> 22
+            "Stressed / Overwhelmed" -> 12
+            "Calm & Positive" -> -8
+            else -> 0
+        }
+        val sleepDeficitMod = if (sleepHrs != null && sleepHrs < 6.0) 12 else if (sleepHrs != null && sleepHrs in 7.0..9.0) -5 else 0
+        val anxietyScore = clampScore(15.0 + worryMod + anxMoodMod + sleepDeficitMod + (stressNum * 2.5))
+
+        val anxietyDomain = MentalWellnessDomain(
+            title = "Anxiety Screening Index",
+            score = anxietyScore,
+            level = getLevel(anxietyScore),
+            predictionMethod = "Clinical Guideline Screening (GAD-2/7 Informed)",
+            primaryInsight = if (anxietyScore >= 68) {
+                "Elevated restlessness, sleep disruption, or worry signals warrant supportive mental health follow-up."
+            } else if (anxietyScore >= 35) {
+                "Mild-to-moderate autonomic restlessness or worry indicators observed."
+            } else {
+                "Anxiety and hyperarousal screening indicators are currently in a low range."
+            },
+            recommendation = if (anxietyScore >= 68) {
+                "Practice grounding exercises, limit late caffeine, and consult a mental health professional for evaluation."
+            } else {
+                "Continue consistent sleep-wake timing and mindful relaxation habits."
+            },
+            contributingFactors = listOf(
+                com.example.meditrust.model.ContributingFactor("Worry / Somatic Arousal", worryMod, if (worryMod > 0) "#f43f5e" else "#10b981", if (worryMod > 0) "Reported worry, restlessness, palpitations, or insomnia." else "No acute worry or panic indicators checked."),
+                com.example.meditrust.model.ContributingFactor("Sleep Duration & Quality", sleepDeficitMod, if (sleepDeficitMod > 0) "#f59e0b" else "#10b981", "Sleep: ${sleepHrs?.let { "$it hrs" } ?: "Not entered"} ($sleepQual; CDC ref 7-9 hrs)."),
+                com.example.meditrust.model.ContributingFactor("Mood Signal", anxMoodMod, if (anxMoodMod > 0) "#f59e0b" else "#10b981", "Current emotional baseline: $mood.")
+            ),
+            limitations = "Behavioral check-in informed by GAD-7 domains; formal anxiety disorders require clinician interview."
+        )
+
+        val moodDepMod = when (mood) {
+            "Low / Depressed" -> 28
+            "Irritable / Exhausted" -> 14
+            "Calm & Positive" -> -10
+            else -> 0
+        }
+        val socialMod = when (social) {
+            "Withdrawn / Isolated" -> 20
+            "Active & Connected" -> -10
+            else -> 0
+        }
+        val focusMod = when (focus) {
+            "Low Motivation / Brain Fog" -> 15
+            "High Focus & Energy" -> -8
+            else -> 0
+        }
+        val moodSymMod = (if (symptoms.contains("Persistent Sadness or Hopelessness")) 22 else 0) +
+            (if (symptoms.contains("Loss of Interest (Anhedonia)")) 20 else 0) +
+            (if (symptoms.contains("Social Withdrawal")) 12 else 0) +
+            (if (symptoms.contains("Self-Harm or Crisis Thoughts")) 40 else 0)
+        val moodScore = clampScore(15.0 + moodDepMod + socialMod + focusMod + moodSymMod + sleepDeficitMod)
+
+        val moodDomain = MentalWellnessDomain(
+            title = "Mood & Emotional Risk Index",
+            score = moodScore,
+            level = getLevel(moodScore),
+            predictionMethod = "Clinical Guideline Screening (PHQ-2/9 Informed)",
+            primaryInsight = if (symptoms.contains("Self-Harm or Crisis Thoughts")) {
+                "Crisis thoughts selected—immediate confidential support via Tele-MANAS (14416) is strongly encouraged."
+            } else if (moodScore >= 68) {
+                "Persistent low mood, reduced motivation, or social withdrawal signals suggest talking with a counselor."
+            } else if (moodScore >= 35) {
+                "Mild emotional fatigue detected; prioritize social connection and restorative sleep."
+            } else {
+                "Mood, social engagement, and daily motivation reflect balanced emotional well-being."
+            },
+            recommendation = if (symptoms.contains("Self-Harm or Crisis Thoughts")) {
+                "Call Tele-MANAS at 14416 or 1800-891-4416 (free 24/7 support in India) or 112 right now."
+            } else if (moodScore >= 68) {
+                "Reach out to a trusted person and schedule a primary care or psychologist consultation."
+            } else {
+                "Keep engaging with supportive circles, daylight exposure, and purposeful daily routines."
+            },
+            contributingFactors = listOf(
+                com.example.meditrust.model.ContributingFactor("Mood & Anhedonia Signals", moodDepMod + moodSymMod, if (moodDepMod + moodSymMod > 0) "#f43f5e" else "#10b981", "Mood: \"$mood\""),
+                com.example.meditrust.model.ContributingFactor("Social Engagement", socialMod, if (socialMod > 0) "#f59e0b" else "#10b981", "Social connection reported as \"$social\"."),
+                com.example.meditrust.model.ContributingFactor("Cognitive Focus & Energy", focusMod, if (focusMod > 0) "#f59e0b" else "#10b981", "Focus reported as \"$focus\".")
+            ),
+            limitations = "Emotional wellness check-in is not a clinical depression diagnosis."
+        )
+
+        val overallWellness = (100 - kotlin.math.round((stressScore + anxietyScore + moodScore) / 3.0).toInt()).coerceIn(5, 95)
+        val sleepNote = when {
+            sleepHrs == null -> "Sleep duration not entered (CDC adult reference: 7-9 hours nightly)."
+            sleepHrs < 6.0 -> "Reported ${sleepHrs}h sleep is below CDC 7-9h adult target, raising stress/anxiety vulnerability."
+            sleepHrs > 9.5 -> "Reported ${sleepHrs}h extended sleep exceeds typical 7-9h adult baseline; monitor daytime fatigue."
+            else -> "Reported ${sleepHrs}h ($sleepQual) aligns with CDC 7-9h restorative sleep guidance."
+        }
+
+        return MentalWellnessEvaluation(
+            overallWellnessScore = overallWellness,
+            stressBurnout = stressDomain,
+            anxietyIndex = anxietyDomain,
+            moodBalance = moodDomain,
+            sleepSummary = sleepNote
         )
     }
 

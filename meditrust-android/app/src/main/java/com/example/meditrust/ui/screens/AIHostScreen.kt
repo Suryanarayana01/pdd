@@ -297,6 +297,15 @@ fun PredictionsTabContent(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                    if (!emergencyEval.mentalHealthHelpline.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "24/7 Tele-MANAS Helpline (India): ${emergencyEval.mentalHealthHelpline} / 1800-891-4416",
+                            color = Color(0xFFFEF08A),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
             }
         }
@@ -481,6 +490,48 @@ fun PredictionsTabContent(
             RiskSectionCard(label, pred)
             if (idx < allConditions.lastIndex) {
                 Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+
+        if (assessmentData != null) {
+            val mw = com.example.meditrust.utils.ClinicalEvaluation.evaluateMentalWellness(assessmentData)
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = "Mental Wellness & Behavioral Screening (${mw.overallWellnessScore}/100)",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = DarkNavy
+            )
+            Text(
+                text = mw.sleepSummary,
+                fontSize = 12.sp,
+                color = SlateMedium,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            listOf(mw.stressBurnout, mw.anxietyIndex, mw.moodBalance).forEachIndexed { idx, dom ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(dom.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DarkNavy)
+                            Text("${dom.score}% (${dom.level})", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = MedicalTealDark)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(dom.predictionMethod, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MedicalTealDark)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(dom.primaryInsight, fontSize = 12.sp, color = SlateDark)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Guidance: ${dom.recommendation}", fontSize = 11.5.sp, color = MedicalTealDark, fontWeight = FontWeight.Medium)
+                    }
+                }
+                if (idx < 2) Spacer(modifier = Modifier.height(10.dp))
             }
         }
     }

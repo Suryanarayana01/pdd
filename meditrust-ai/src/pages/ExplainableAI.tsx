@@ -5,7 +5,7 @@ import { useHealthContext } from '../context/HealthContext';
 import type { AssessmentData, RiskPrediction } from '../context/HealthContext';
 import { Droplet, Activity, Heart, Brain, ShieldCheck, Wind, ShieldAlert, Award, UserCheck, AlertTriangle, Info, TrendingUp } from 'lucide-react';
 import { getAllDiseaseEntries, type DiseaseKey } from '../utils/mockAIEngine';
-import { EXPERIMENTAL_ML_BENCHMARKS, computeBmi, parseBloodPressureSafe, toOptionalNumber } from '../utils/clinicalEvaluation';
+import { EXPERIMENTAL_ML_BENCHMARKS, computeBmi, evaluateMentalWellness, parseBloodPressureSafe, toOptionalNumber } from '../utils/clinicalEvaluation';
 
 const buildComparisonChanges = (
   category: DiseaseKey,
@@ -165,6 +165,7 @@ export default function ExplainableAI() {
   const diseaseEntries = getAllDiseaseEntries(predictionResults, assessmentData ?? undefined);
   const activeEntry = diseaseEntries.find(e => e.key === activeCategory) || diseaseEntries[0];
   const currentPrediction: RiskPrediction = activeEntry.prediction;
+  const mentalWellness = predictionResults.mentalWellness || evaluateMentalWellness(safeAssessmentData);
 
   // Previous assessment comparison (when 2+ historical assessments exist)
   const currentRecordIndex = activeRecord ? assessmentRecords.findIndex(r => r.id === activeRecord.id) : 0;
@@ -236,8 +237,8 @@ export default function ExplainableAI() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <div className="mb-10 text-center">
-        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight font-sans">Explainable & Ethical AI</h1>
-        <p className="text-slate-600 mt-2 max-w-2xl mx-auto">Transparency, fairness, and accountability. Explore how our predictive model works and manage your privacy.</p>
+        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight font-sans">Explainable &amp; Ethical AI</h1>
+        <p className="text-slate-600 mt-2 max-w-2xl mx-auto">Transparency, fairness, and accountability across physical risk models and MindTrack AI mental wellness screening.</p>
       </div>
 
       {/* Specialty/Category Switcher */}
@@ -602,6 +603,43 @@ export default function ExplainableAI() {
           </div>
         </div>
       )}
+      {/* Mental Wellness & Behavioral Explainability */}
+      <div className="mt-10 glass-card p-6 sm:p-8 rounded-2xl border border-teal-100 bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+          <div>
+            <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
+              <Brain className="text-teal-600" size={20} /> MindTrack Mental Wellness Explainability
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">{mentalWellness.sleepSummary}</p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-xs font-extrabold self-start sm:self-auto">
+            Wellness Index: {mentalWellness.overallWellnessScore}/100
+          </span>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-5">
+          {[mentalWellness.stressBurnout, mentalWellness.anxietyIndex, mentalWellness.moodBalance].map((dom) => (
+            <div key={dom.title} className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <h3 className="font-bold text-sm text-slate-900">{dom.title}</h3>
+                <span className="text-xs font-extrabold text-teal-700">{dom.score}% ({dom.level})</span>
+              </div>
+              <p className="text-[11px] font-semibold text-slate-500 mb-2">{dom.predictionMethod}</p>
+              <div className="space-y-1.5 mb-3">
+                {dom.contributingFactors.map((f, idx) => (
+                  <div key={idx} className="text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 font-medium">{f.name}</span>
+                    <span className={`font-bold shrink-0 ${f.weight > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      {f.weight > 0 ? `+${f.weight}` : f.weight} pts
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-auto text-[11px] text-slate-500 leading-relaxed">{dom.limitations}</p>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

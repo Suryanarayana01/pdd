@@ -158,7 +158,7 @@ fun DashboardScreen(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 shape = RoundedCornerShape(16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -200,6 +200,55 @@ fun DashboardScreen(
                     ) {
                         navController.navigate(Screen.Reports.route)
                     }
+                }
+            }
+
+            // MindTrack Real-Time Mental Wellness & Mood Snapshot Card
+            val mentalEval = assessmentData?.let { com.example.meditrust.utils.ClinicalEvaluation.evaluateMentalWellness(it) }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDFA)),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF99F6E4)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+                    .clickable { navController.navigate(Screen.HealthAssessment.route) }
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Real-Time Mood & Mental Wellness",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = DarkNavy
+                        )
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = if (mentalEval != null) "Wellness ${mentalEval.overallWellnessScore}/100" else "Check-In",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MedicalTealDark,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (assessmentData != null) {
+                            "Mood: ${assessmentData.moodState}  •  Stress: ${assessmentData.stressLevel}/10  •  Sleep: ${assessmentData.sleepHours}h (${assessmentData.sleepQuality})"
+                        } else {
+                            "Log your real-time mood, stress, sleep, and behavioral cues in Health Check."
+                        },
+                        fontSize = 12.sp,
+                        color = SlateDark
+                    )
                 }
             }
 

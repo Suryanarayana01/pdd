@@ -35,7 +35,7 @@ export default function Navbar() {
               <div className="w-8 h-8 bg-teal-500 rounded-lg flex items-center justify-center text-white">
                 <Activity size={20} />
               </div>
-              <span className="font-bold text-xl text-slate-900 tracking-tight">MediTrust AI</span>
+              <span className="font-bold text-xl text-slate-900 tracking-tight">MindTrack AI</span>
             </Link>
           </div>
           

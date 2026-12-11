@@ -52,6 +52,15 @@ fun HealthAssessmentScreen(
     var exerciseFrequency by remember { mutableStateOf("Weekly") }
     val selectedSymptoms = remember { mutableStateListOf<String>() }
 
+    // Mental Health, Mood & Behavioral Check-In
+    var moodState by remember { mutableStateOf("Balanced / Neutral") }
+    var stressLevel by remember { mutableStateOf(4) }
+    var sleepHours by remember { mutableStateOf("7") }
+    var sleepQuality by remember { mutableStateOf("Restful") }
+    var socialEngagement by remember { mutableStateOf("Moderate") }
+    var focusEnergy by remember { mutableStateOf("Moderate") }
+    var behavioralTriggers by remember { mutableStateOf("") }
+
     // Optional Clinical & Laboratory Parameters
     var showOptionalLabs by remember { mutableStateOf(false) }
     var familyHistory by remember { mutableStateOf("") }
@@ -778,6 +787,177 @@ fun HealthAssessmentScreen(
                 }
             }
 
+            // Section 2B: Real-Time Mental Wellness, Mood & Behavioral Check-In
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Mood, Stress & Behavioral Check-In",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = DarkNavy
+                    )
+                    Text(
+                        text = "Real-time MindTrack mental wellness monitoring synced with your profile",
+                        fontSize = 11.sp,
+                        color = SlateMedium,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+
+                    Text("Current Mood State", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateMedium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val moodOptions = listOf(
+                        "Calm & Positive", "Balanced / Neutral", "Stressed / Overwhelmed",
+                        "Anxious / Restless", "Low / Depressed", "Irritable / Exhausted"
+                    )
+                    moodOptions.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { m ->
+                                val active = moodState == m
+                                OutlinedButton(
+                                    onClick = { moodState = m },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (active) MedicalTeal else Color.White,
+                                        contentColor = if (active) Color.White else DarkNavy
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(m, fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Perceived Stress Level: $stressLevel / 10",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkNavy
+                    )
+                    Slider(
+                        value = stressLevel.toFloat(),
+                        onValueChange = { stressLevel = it.toInt().coerceIn(1, 10) },
+                        valueRange = 1f..10f,
+                        steps = 8,
+                        colors = SliderDefaults.colors(thumbColor = MedicalTeal, activeTrackColor = MedicalTeal)
+                    )
+
+                    AssessmentTextField(
+                        label = "Sleep Duration (hours / night)",
+                        value = sleepHours,
+                        onValueChange = { sleepHours = it.replace("[^\\d.]".toRegex(), "") },
+                        error = null,
+                        keyboardType = KeyboardType.Number
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text("Sleep Quality", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateMedium)
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Restful", "Light / Fragmented", "Poor / Insomnia").forEach { sq ->
+                            val active = sleepQuality == sq
+                            OutlinedButton(
+                                onClick = { sleepQuality = sq },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (active) MedicalTealLight else Color.White,
+                                    contentColor = if (active) MedicalTealDark else SlateDark
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(sq.substringBefore(" /"), fontSize = 10.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Social Engagement & Focus", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateMedium)
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Active & Connected", "Moderate", "Withdrawn / Isolated").forEach { soc ->
+                            val active = socialEngagement == soc
+                            OutlinedButton(
+                                onClick = { socialEngagement = soc },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (active) MedicalTealLight else Color.White,
+                                    contentColor = if (active) MedicalTealDark else SlateDark
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(soc.substringBefore(" &").substringBefore(" /"), fontSize = 10.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("High Focus & Energy", "Moderate", "Low Motivation / Brain Fog").forEach { foc ->
+                            val active = focusEnergy == foc
+                            OutlinedButton(
+                                onClick = { focusEnergy = foc },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (active) MedicalTealLight else Color.White,
+                                    contentColor = if (active) MedicalTealDark else SlateDark
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(foc.substringBefore(" /").substringBefore(" &"), fontSize = 10.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = behavioralTriggers,
+                        onValueChange = { behavioralTriggers = it },
+                        label = { Text("Behavioral Triggers / Notes (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Mental & Behavioral Indicators", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateMedium)
+                    listOf(
+                        "Persistent Sadness or Hopelessness",
+                        "Excessive Worry or Panic",
+                        "Loss of Interest (Anhedonia)",
+                        "Emotional Exhaustion / Burnout",
+                        "Difficulty Concentrating",
+                        "Social Withdrawal",
+                        "Self-Harm or Crisis Thoughts"
+                    ).forEach { indicator ->
+                        val checked = selectedSymptoms.contains(indicator)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (checked) selectedSymptoms.remove(indicator) else selectedSymptoms.add(indicator)
+                                }
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    if (checked) selectedSymptoms.remove(indicator) else selectedSymptoms.add(indicator)
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = MedicalTeal)
+                            )
+                            Text(indicator, fontSize = 12.sp, color = DarkNavy)
+                        }
+                    }
+                }
+            }
+
             // Section 3: Current Symptoms
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1004,7 +1184,14 @@ fun HealthAssessmentScreen(
                             medicationHistory = medicationHistory.trim(),
                             strokeTiaHistory = strokeTiaHistory,
                             atrialFibrillationHistory = atrialFibrillationHistory,
-                            respiratoryHistory = respiratoryHistory.trim()
+                            respiratoryHistory = respiratoryHistory.trim(),
+                            moodState = moodState,
+                            stressLevel = stressLevel,
+                            sleepHours = sleepHours.ifBlank { "7" },
+                            sleepQuality = sleepQuality,
+                            socialEngagement = socialEngagement,
+                            focusEnergy = focusEnergy,
+                            behavioralTriggers = behavioralTriggers.trim()
                         )
                         healthViewModel.submitAssessment(data)
                         navController.navigate(Screen.AIHost.route)

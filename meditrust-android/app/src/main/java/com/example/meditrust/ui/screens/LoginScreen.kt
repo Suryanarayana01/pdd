@@ -152,7 +152,7 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "MediTrust AI",
+                text = "MindTrack AI",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = DarkNavy,
@@ -160,7 +160,7 @@ fun LoginScreen(
             )
 
             Text(
-                text = "Explainable AI for Predictive Healthcare",
+                text = "AI Mental Wellness & Predictive Healthcare",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MedicalTeal,

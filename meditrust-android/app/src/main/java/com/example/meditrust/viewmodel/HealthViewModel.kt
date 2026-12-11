@@ -230,7 +230,14 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                     medicationHistory = clinObj?.optString("medicationHistory", "") ?: "",
                     strokeTiaHistory = clinObj?.optBoolean("strokeTiaHistory", false) ?: false,
                     atrialFibrillationHistory = clinObj?.optBoolean("atrialFibrillationHistory", false) ?: false,
-                    respiratoryHistory = clinObj?.optString("respiratoryHistory", "") ?: ""
+                    respiratoryHistory = clinObj?.optString("respiratoryHistory", "") ?: "",
+                    moodState = clinObj?.optString("moodState", "Balanced / Neutral")?.ifBlank { "Balanced / Neutral" } ?: "Balanced / Neutral",
+                    stressLevel = clinObj?.optInt("stressLevel", 4) ?: 4,
+                    sleepHours = clinObj?.optString("sleepHours", "7")?.ifBlank { "7" } ?: "7",
+                    sleepQuality = clinObj?.optString("sleepQuality", "Restful")?.ifBlank { "Restful" } ?: "Restful",
+                    socialEngagement = clinObj?.optString("socialEngagement", "Moderate")?.ifBlank { "Moderate" } ?: "Moderate",
+                    focusEnergy = clinObj?.optString("focusEnergy", "Moderate")?.ifBlank { "Moderate" } ?: "Moderate",
+                    behavioralTriggers = clinObj?.optString("behavioralTriggers", "") ?: ""
                 )
                 lastSubmittedRecordId = row.optString("id", "").ifBlank { lastSubmittedRecordId }
             }
@@ -346,7 +353,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun recordReportExport(dateGenerated: String, filename: String = "MediTrust_AI_Report.pdf") {
+    fun recordReportExport(dateGenerated: String, filename: String = "MindTrack_AI_Report.pdf") {
         val accessToken = db.getSupabaseAccessToken() ?: return
         val recordId = lastSubmittedRecordId ?: return
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {

@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   FileDown,
   Bot,
+  Brain,
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useHealthContext } from '../context/HealthContext';
@@ -75,6 +76,7 @@ export default function Dashboard() {
   const currentBMI = assessmentData?.weight && assessmentData?.height
     ? Number((Number(assessmentData.weight) / Math.pow(Number(assessmentData.height) / 100, 2)).toFixed(1))
     : null;
+  const mentalWellnessScore = predictionResults?.mentalWellness?.overallWellnessScore ?? null;
 
   const handleSelectRecord = (record: HealthAssessmentRecord, targetRoute?: string) => {
     selectAssessmentRecord(record);
@@ -95,7 +97,7 @@ export default function Dashboard() {
             </h1>
           </div>
           <p className="text-slate-600 mt-1 text-sm">
-            Explainable AI for Predictive Health Care & Clinical Decision Support.
+            MindTrack AI — Real-Time Mental Wellness, Mood Monitoring &amp; Explainable Predictive Healthcare.
           </p>
         </div>
 
@@ -140,7 +142,7 @@ export default function Dashboard() {
             <ShieldAlert size={18} className="text-amber-600 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold text-amber-900">
-                Supabase Database Tables Not Ready (<code className="font-mono">meditrust-ai</code>)
+                Supabase Database Tables Not Ready (<code className="font-mono">MindTrack AI Cloud Sync</code>)
               </p>
               <p className="text-amber-800 mt-0.5 leading-relaxed">
                 Your assessments are currently saved only in this browser. To sync your records across browsers and Android when signing in with the same account, make sure <code className="font-mono">public.profiles</code> and <code className="font-mono">public.assessments</code> are created in Supabase SQL Editor.
@@ -156,6 +158,42 @@ export default function Dashboard() {
           </button>
         </div>
       )}
+
+      {/* Real-Time Mental Wellness & Behavioral Snapshot */}
+      <div className="mb-6 glass-card p-5 rounded-2xl border border-teal-200/80 bg-gradient-to-r from-teal-50/80 via-white to-sky-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <Brain size={22} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm font-extrabold text-slate-900">Real-Time Mental Wellness &amp; Mood Check-In</h2>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
+                {mentalWellnessScore !== null ? `Wellness Index: ${mentalWellnessScore}/100` : 'Ready for Check-In'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              {assessmentData
+                ? `Mood: ${assessmentData.moodState || 'Balanced / Neutral'} | Stress: ${assessmentData.stressLevel ?? '—'}/10 | Sleep: ${assessmentData.sleepHours || '—'} hrs (${assessmentData.sleepQuality || 'Restful'}) | Focus: ${assessmentData.focusEnergy ?? 'Moderate'}`
+                : 'Log your real-time mood, stress (1–10), sleep hours, focus, and behavioral indicators in New Assessment for personalized mental + physical AI insights.'}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            to="/assessment"
+            className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors"
+          >
+            Update Mood Check-In
+          </Link>
+          <Link
+            to="/ai-assistant"
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition-colors"
+          >
+            Talk to MindTrack Bot
+          </Link>
+        </div>
+      </div>
 
       {/* 2. Interactive Vital Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">

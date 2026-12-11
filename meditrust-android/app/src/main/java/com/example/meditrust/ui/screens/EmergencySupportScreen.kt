@@ -145,6 +145,28 @@ fun EmergencySupportScreen(
                             Text("Dial Emergency Services (112)", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_DIAL).apply {
+                                data = Uri.parse("tel:14416")
+                            }
+                            context.startActivity(intent)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(imageVector = Icons.Default.Phone, contentDescription = "Call Tele-MANAS", tint = MedicalTealDark)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Call Mental Health Helpline (14416)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = MedicalTealDark
+                            )
+                        }
+                    }
                 }
             }
 

@@ -76,9 +76,9 @@ export default function Login() {
           <div className="inline-flex items-center justify-center w-12 h-12 bg-teal-600 text-white rounded-2xl shadow-lg shadow-teal-600/30 mb-3">
             <Activity size={26} />
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">MediTrust AI</h1>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">MindTrack AI</h1>
           <p className="text-xs font-semibold text-teal-700 bg-teal-50 px-3 py-1 rounded-full border border-teal-100 inline-block mt-1">
-            Explainable AI for Predictive Healthcare
+            AI Mental Wellness &amp; Predictive Healthcare
           </p>
         </div>
 

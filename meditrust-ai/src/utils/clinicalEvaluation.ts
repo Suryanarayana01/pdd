@@ -3,8 +3,41 @@ import type { AssessmentData } from '../context/HealthContext';
 export interface EmergencyEvaluation {
   isEmergency: boolean;
   emergencyNumber: string;
+  mentalHealthHelpline?: string;
+  isMentalCrisis?: boolean;
   alerts: string[];
   message: string;
+}
+
+export interface MentalWellnessFactor {
+  name: string;
+  weight: number;
+  color: string;
+  description: string;
+}
+
+export interface MentalWellnessDomain {
+  title: string;
+  score: number;
+  level: 'Low' | 'Moderate' | 'High';
+  predictionMethod: string;
+  primaryInsight: string;
+  recommendation: string;
+  contributingFactors: MentalWellnessFactor[];
+  limitations: string;
+}
+
+export interface MentalWellnessEvaluation {
+  overallWellnessScore: number;
+  moodSummary: string;
+  sleepSummary: string;
+  stressLevelValue: number | null;
+  sleepHoursValue: number | null;
+  stressBurnout: MentalWellnessDomain;
+  anxietyIndex: MentalWellnessDomain;
+  moodBalance: MentalWellnessDomain;
+  isCrisis: boolean;
+  crisisHelpline: string;
 }
 
 export interface VitalInterpretations {
@@ -324,14 +357,244 @@ export function evaluateEmergencyRedFlags(data: AssessmentData): EmergencyEvalua
     alerts.push(`Critical blood glucose level (${glucose} mg/dL) detected.`);
   }
 
+  const isMentalCrisis =
+    symptoms.has('Self-Harm or Crisis Thoughts') ||
+    (data.moodState === 'Low / Depressed' &&
+      (toOptionalNumber(data.stressLevel) ?? 0) >= 9 &&
+      symptoms.has('Excessive Worry or Panic'));
+
+  if (symptoms.has('Self-Harm or Crisis Thoughts')) {
+    alerts.push(
+      'Immediate emotional crisis / self-harm indicator selected — please contact Tele-MANAS (14416 / 1800-891-4416) or call 112 right away.'
+    );
+  } else if (isMentalCrisis) {
+    alerts.push(
+      'Severe acute psychological distress detected — reach out to Tele-MANAS (14416) or a qualified mental health specialist promptly.'
+    );
+  }
+
   return {
     isEmergency: alerts.length > 0,
     emergencyNumber: '112',
+    mentalHealthHelpline: '14416',
+    isMentalCrisis,
     alerts,
     message:
       alerts.length > 0
-        ? 'URGENT MEDICAL SAFETY ALERT: Emergency warning signs detected. Call 112 (India) or visit the nearest emergency department immediately — never delay care based on an automated low risk estimate.'
+        ? isMentalCrisis && alerts.length === 1
+          ? 'URGENT MENTAL WELLNESS SUPPORT: You do not have to navigate severe distress alone. Call Tele-MANAS at 14416 (India, 24/7 free helpline) or emergency services at 112 immediately.'
+          : 'URGENT MEDICAL & CRISIS SAFETY ALERT: Emergency warning signs detected. Call 112 (India) or Tele-MANAS 14416 immediately — never delay care based on an automated low risk estimate.'
         : '',
+  };
+}
+
+function clampMentalScore(v: number): number {
+  return Math.max(5, Math.min(95, Math.round(v)));
+}
+
+function getMentalLevel(score: number): 'Low' | 'Moderate' | 'High' {
+  if (score < 35) return 'Low';
+  if (score < 68) return 'Moderate';
+  return 'High';
+}
+
+export function evaluateMentalWellness(data: AssessmentData): MentalWellnessEvaluation {
+  const symptoms = new Set(data.symptoms || []);
+  const stressNum = toOptionalNumber(data.stressLevel);
+  const sleepHrs = toOptionalNumber(data.sleepHours);
+  const mood = data.moodState || 'Balanced / Neutral';
+  const sleepQual = data.sleepQuality || 'Restful';
+  const social = data.socialEngagement || 'Moderate';
+  const focus = data.focusEnergy || 'Moderate';
+  const exercise = data.exerciseFrequency || 'Weekly';
+
+  const exerciseProtective =
+    exercise === 'Daily' ? -15 :
+    exercise === '3–5 times per week' || exercise === '3-5 times per week' ? -10 :
+    exercise === 'Weekly' ? -4 : 10;
+
+  // 1. Stress & Burnout Index
+  const stressBase = stressNum !== null ? stressNum * 6 : 20;
+  const moodStressMod =
+    mood === 'Stressed / Overwhelmed' ? 20 :
+    mood === 'Irritable / Exhausted' ? 18 :
+    mood === 'Anxious / Restless' ? 14 :
+    mood === 'Low / Depressed' ? 12 :
+    mood === 'Calm & Positive' ? -10 : 0;
+  const burnoutSymMod =
+    (symptoms.has('Emotional Exhaustion / Burnout') ? 16 : 0) +
+    (symptoms.has('Headache') ? 6 : 0);
+  const stressScore = clampMentalScore(12 + stressBase * 0.8 + moodStressMod + burnoutSymMod + exerciseProtective);
+
+  const stressBurnout: MentalWellnessDomain = {
+    title: 'Stress & Burnout Index',
+    score: stressScore,
+    level: getMentalLevel(stressScore),
+    predictionMethod: 'Behavioral & Lifestyle Screening (PSS-Informed)',
+    primaryInsight:
+      stressScore >= 68
+        ? `Elevated stress load (${stressNum ?? 'N/A'}/10) with "${mood}" mood suggests high daily burnout strain.`
+        : stressScore >= 35
+          ? 'Moderate perceived stress signals detected; structured recovery breaks and sleep consistency can help.'
+          : 'Stress and behavioral load indicators appear well regulated.',
+    recommendation:
+      stressScore >= 68
+        ? 'Schedule daily unstructured recovery intervals, reduce late evening cognitive load, and consider speaking with a counselor.'
+        : 'Maintain regular physical movement, paced breathing exercises, and balanced work-rest boundaries.',
+    contributingFactors: [
+      {
+        name: 'Perceived Stress Scale',
+        weight: stressNum !== null ? Math.round((stressNum - 4) * 4) : 0,
+        color: stressNum !== null && stressNum >= 6 ? '#f43f5e' : '#10b981',
+        description: stressNum !== null ? `Self-reported stress level of ${stressNum}/10.` : 'Stress rating not entered (baseline used).',
+      },
+      {
+        name: 'Current Mood State',
+        weight: moodStressMod,
+        color: moodStressMod > 0 ? '#f59e0b' : '#10b981',
+        description: `Current reported mood: ${mood}.`,
+      },
+      {
+        name: 'Physical Activity',
+        weight: exerciseProtective,
+        color: exerciseProtective < 0 ? '#10b981' : '#f59e0b',
+        description: `Exercise routine (${exercise}) helps modulate cortisol and autonomic stress recovery.`,
+      },
+    ],
+    limitations: 'Screening index informed by Perceived Stress Scale concepts; does not replace licensed psychological assessment.',
+  };
+
+  // 2. Anxiety Screening Index
+  const worryMod =
+    (symptoms.has('Excessive Worry or Panic') ? 25 : 0) +
+    (symptoms.has('Palpitations') ? 10 : 0) +
+    (symptoms.has('Difficulty Sleeping (Insomnia)') || sleepQual === 'Poor / Insomnia' ? 12 : 0);
+  const anxMoodMod = mood === 'Anxious / Restless' ? 22 : mood === 'Stressed / Overwhelmed' ? 12 : mood === 'Calm & Positive' ? -8 : 0;
+  const sleepDeficitMod = sleepHrs !== null && sleepHrs < 6 ? 12 : sleepHrs !== null && sleepHrs >= 7 && sleepHrs <= 9 ? -5 : 0;
+  const anxietyScore = clampMentalScore(15 + worryMod + anxMoodMod + sleepDeficitMod + Math.round((stressNum ?? 3) * 2.5));
+
+  const anxietyIndex: MentalWellnessDomain = {
+    title: 'Anxiety Screening Index',
+    score: anxietyScore,
+    level: getMentalLevel(anxietyScore),
+    predictionMethod: 'Clinical Guideline Screening (GAD-2/7 Informed)',
+    primaryInsight:
+      anxietyScore >= 68
+        ? 'Elevated restlessness, sleep disruption, or worry signals warrant supportive mental health follow-up.'
+        : anxietyScore >= 35
+          ? 'Mild-to-moderate autonomic restlessness or worry indicators observed.'
+          : 'Anxiety and hyperarousal screening indicators are currently in a low range.',
+    recommendation:
+      anxietyScore >= 68
+        ? 'Practice grounding techniques, limit stimulants/caffeine after midday, and consult a mental health professional for GAD evaluation.'
+        : 'Continue consistent sleep-wake timing and mindful relaxation habits.',
+    contributingFactors: [
+      {
+        name: 'Worry / Somatic Arousal',
+        weight: worryMod,
+        color: worryMod > 0 ? '#f43f5e' : '#10b981',
+        description: worryMod > 0 ? 'Reported worry, restlessness, palpitations, or insomnia.' : 'No acute worry or panic indicators checked.',
+      },
+      {
+        name: 'Sleep Duration & Quality',
+        weight: sleepDeficitMod,
+        color: sleepDeficitMod > 0 ? '#f59e0b' : '#10b981',
+        description: `Sleep reported: ${sleepHrs !== null ? `${sleepHrs} hrs` : 'Not specified'} (${sleepQual}; CDC ref 7–9 hrs).`,
+      },
+      {
+        name: 'Mood Signal',
+        weight: anxMoodMod,
+        color: anxMoodMod > 0 ? '#f59e0b' : '#10b981',
+        description: `Current emotional baseline: ${mood}.`,
+      },
+    ],
+    limitations: 'Behavioral check-in informed by GAD-7 domains; formal anxiety disorders require clinician interview.',
+  };
+
+  // 3. Mood & Behavioral Well-Being Index (Risk of Low Mood / Withdrawal)
+  const moodDepMod =
+    mood === 'Low / Depressed' ? 28 :
+    mood === 'Irritable / Exhausted' ? 14 :
+    mood === 'Calm & Positive' ? -10 : 0;
+  const socialMod =
+    social === 'Withdrawn / Isolated' ? 20 :
+    social === 'Active & Connected' ? -10 : 0;
+  const focusMod =
+    focus === 'Low Motivation / Brain Fog' ? 15 :
+    focus === 'High Focus & Energy' ? -8 : 0;
+  const moodSymMod =
+    (symptoms.has('Persistent Sadness or Hopelessness') ? 22 : 0) +
+    (symptoms.has('Loss of Interest (Anhedonia)') ? 20 : 0) +
+    (symptoms.has('Social Withdrawal') ? 12 : 0) +
+    (symptoms.has('Self-Harm or Crisis Thoughts') ? 40 : 0);
+
+  const moodScore = clampMentalScore(15 + moodDepMod + socialMod + focusMod + moodSymMod + sleepDeficitMod);
+
+  const moodBalance: MentalWellnessDomain = {
+    title: 'Mood & Emotional Risk Index',
+    score: moodScore,
+    level: getMentalLevel(moodScore),
+    predictionMethod: 'Clinical Guideline Screening (PHQ-2/9 Informed)',
+    primaryInsight: symptoms.has('Self-Harm or Crisis Thoughts')
+      ? 'Crisis thoughts selected—immediate professional support via Tele-MANAS (14416) is strongly encouraged.'
+      : moodScore >= 68
+        ? 'Persistent low mood, reduced motivation, or social withdrawal signals suggest talking with a doctor or counselor.'
+        : moodScore >= 35
+          ? 'Mild emotional fatigue or behavioral dips detected; prioritize social connection and restorative sleep.'
+          : 'Mood, social engagement, and daily motivation reflect balanced emotional well-being.',
+    recommendation: symptoms.has('Self-Harm or Crisis Thoughts')
+      ? 'Call Tele-MANAS at 14416 or 1800-891-4416 (free 24/7 confidential support in India) or 112 right now.'
+      : moodScore >= 68
+        ? 'Reach out to a trusted friend/family member and schedule a primary care or psychologist consultation.'
+        : 'Keep engaging with supportive social circles, daylight exposure, and purposeful daily routines.',
+    contributingFactors: [
+      {
+        name: 'Mood & Anhedonia Signals',
+        weight: moodDepMod + moodSymMod,
+        color: moodDepMod + moodSymMod > 0 ? '#f43f5e' : '#10b981',
+        description: `Mood: "${mood}" with ${moodSymMod > 0 ? 'active emotional indicators' : 'no severe mood warning symptoms'}.`,
+      },
+      {
+        name: 'Social Engagement',
+        weight: socialMod,
+        color: socialMod > 0 ? '#f59e0b' : '#10b981',
+        description: `Social connection reported as "${social}".`,
+      },
+      {
+        name: 'Cognitive Focus & Energy',
+        weight: focusMod,
+        color: focusMod > 0 ? '#f59e0b' : '#10b981',
+        description: `Daily focus/energy status: "${focus}".`,
+      },
+    ],
+    limitations: 'Informed by PHQ screening themes; non-diagnostic and intended solely for self-monitoring and timely care-seeking.',
+  };
+
+  const avgMentalRisk = (stressBurnout.score + anxietyIndex.score + moodBalance.score) / 3;
+  const overallWellnessScore = Math.max(5, Math.min(98, Math.round(100 - avgMentalRisk)));
+
+  const sleepSummary =
+    sleepHrs === null
+      ? `${sleepQual} quality (Hours not recorded)`
+      : sleepHrs < 7
+        ? `${sleepHrs} hrs/night — Below CDC 7–9h adult target (${sleepQual})`
+        : sleepHrs <= 9
+          ? `${sleepHrs} hrs/night — Meets CDC 7–9h target (${sleepQual})`
+          : `${sleepHrs} hrs/night — Extended duration > 9h (${sleepQual})`;
+
+  return {
+    overallWellnessScore,
+    moodSummary: `${mood} • Social: ${social}`,
+    sleepSummary,
+    stressLevelValue: stressNum,
+    sleepHoursValue: sleepHrs,
+    stressBurnout,
+    anxietyIndex,
+    moodBalance,
+    isCrisis:
+      symptoms.has('Self-Harm or Crisis Thoughts') ||
+      (mood === 'Low / Depressed' && (stressNum ?? 0) >= 9 && symptoms.has('Excessive Worry or Panic')),
+    crisisHelpline: '14416',
   };
 }
 

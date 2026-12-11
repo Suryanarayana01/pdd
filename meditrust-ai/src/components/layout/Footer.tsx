@@ -11,10 +11,10 @@ export default function Footer() {
               <div className="w-8 h-8 bg-teal-500 rounded-lg flex items-center justify-center text-white">
                 <Activity size={20} />
               </div>
-              <span className="font-bold text-xl text-white tracking-tight">MediTrust AI</span>
+              <span className="font-bold text-xl text-white tracking-tight">MindTrack AI</span>
             </Link>
             <p className="text-sm">
-              Empowering proactive healthcare with explainable AI. Understand your health risks and take action with confidence.
+              Cross-platform AI mental wellness monitoring and explainable predictive healthcare. Understand your mood, stress, and clinical risks in real time.
             </p>
           </div>
           <div>
@@ -43,7 +43,7 @@ export default function Footer() {
           </div>
         </div>
         <div className="mt-12 pt-8 border-t border-slate-800 text-sm text-center">
-          <p>&copy; {new Date().getFullYear()} MediTrust AI. All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} MindTrack AI. All rights reserved.</p>
         </div>
       </div>
     </footer>

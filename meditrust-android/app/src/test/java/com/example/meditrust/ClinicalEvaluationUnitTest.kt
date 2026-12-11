@@ -101,4 +101,28 @@ class ClinicalEvaluationUnitTest {
         assertFalse(extWithLabs.second.insufficientDataForReliableScreening)
         assertEquals("Clinical Guideline Estimate", extWithLabs.second.predictionMethod)
     }
+
+    @Test
+    fun mentalWellnessScoresReflectStressAndCrisisTriggers14416() {
+        val highStress = baselineData(
+            symptoms = listOf("Excessive Worry or Panic", "Self-Harm or Crisis Thoughts")
+        ).copy(
+            moodState = "Low / Depressed",
+            stressLevel = 9,
+            sleepHours = "4.5",
+            sleepQuality = "Poor / Insomnia",
+            socialEngagement = "Withdrawn / Isolated",
+            focusEnergy = "Low Motivation / Brain Fog"
+        )
+        val mw = ClinicalEvaluation.evaluateMentalWellness(highStress)
+        assertTrue(mw.stressBurnout.score >= 60)
+        assertTrue(mw.anxietyIndex.score >= 65)
+        assertTrue(mw.moodBalance.score >= 80)
+        assertTrue(mw.overallWellnessScore <= 40)
+
+        val emergency = ClinicalEvaluation.evaluateEmergencyRedFlags(highStress)
+        assertTrue(emergency.isEmergency)
+        assertTrue(emergency.isMentalCrisis)
+        assertEquals("14416", emergency.mentalHealthHelpline)
+    }
 }

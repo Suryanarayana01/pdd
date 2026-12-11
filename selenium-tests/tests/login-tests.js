@@ -166,14 +166,14 @@ async function runTests() {
         console.log(`SUCCESS: Assessment saved and 6 disease risk cards rendered at ${await driver.getCurrentUrl()}`);
 
         // Test 6: Web AI Bot (Floating Bot + /ai-assistant full page)
-        console.log("\n[Test 6] Testing MediTrust AI Bot...");
+        console.log("\n[Test 6] Testing MindTrack AI Bot...");
         const floatingBotBtn = await driver.wait(
-            until.elementLocated(By.css("button[aria-label='Open MediTrust AI Bot']")),
+            until.elementLocated(By.css("button[aria-label='Open MindTrack AI Bot']")),
             5000
         );
         await floatingBotBtn.click();
         await driver.wait(
-            until.elementLocated(By.xpath("//p[contains(text(), 'MediTrust AI Bot')]")),
+            until.elementLocated(By.xpath("//p[contains(text(), 'MindTrack AI Bot')]")),
             5000
         );
         console.log("SUCCESS: Floating AI Bot drawer opened on /prediction.");
@@ -182,7 +182,7 @@ async function runTests() {
         await aiNavLink.click();
         await driver.wait(until.urlContains("/ai-assistant"), 8000);
         const botInput = await driver.wait(
-            until.elementLocated(By.css("input[aria-label='Ask MediTrust AI Bot']")),
+            until.elementLocated(By.css("input[aria-label='Ask MindTrack AI Bot']")),
             5000
         );
         await botInput.sendKeys("Explain my overall prediction results", Key.RETURN);

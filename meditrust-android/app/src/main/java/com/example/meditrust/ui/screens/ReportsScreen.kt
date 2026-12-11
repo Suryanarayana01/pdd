@@ -538,8 +538,8 @@ private fun buildPdfDocument(context: Context, report: PredictionResults, assess
     val patientEmail = currentUser?.email?.takeIf { it.isNotBlank() } ?: (prefs.getLoggedInUserEmail() ?: "patient@meditrust.ai")
 
     // Title & Header
-    drawWrapped("MediTrust AI - Explainable Predictive Health Report", 18f, "#0F172A", bold = true, lineHeight = 20f)
-    drawWrapped("Explainable Artificial Intelligence for Clinical Decision Support", 10.5f, "#0D9488", bold = false, lineHeight = 16f)
+    drawWrapped("MindTrack AI - Mental Wellness & Predictive Health Report", 17f, "#0F172A", bold = true, lineHeight = 20f)
+    drawWrapped("AI Mental Health Monitoring & Explainable Predictive Decision Support", 10.5f, "#0D9488", bold = false, lineHeight = 16f)
     drawWrapped("Assessment Date: ${report.dateGenerated}", 9.5f, "#64748B", bold = false, lineHeight = 14f)
 
     paint.color = android.graphics.Color.parseColor("#0D9488")
@@ -614,6 +614,27 @@ private fun buildPdfDocument(context: Context, report: PredictionResults, assess
                 lineHeight = 14f
             )
         }
+
+        val mw = evalObj.evaluateMentalWellness(assessment)
+        yPos += 4f
+        drawWrapped("2B. Real-Time Mental Wellness & Behavioral Assessment (Index: ${mw.overallWellnessScore}/100):", 11.5f, "#0F172A", bold = true, lineHeight = 17f)
+        drawWrapped(
+            "Mood: ${assessment.moodState}  |  Stress: ${assessment.stressLevel}/10  |  Sleep: ${assessment.sleepHours}h (${assessment.sleepQuality})  |  Social: ${assessment.socialEngagement}  |  Focus: ${assessment.focusEnergy}",
+            9.5f,
+            "#334155",
+            lineHeight = 14f
+        )
+        drawWrapped(
+            "${mw.stressBurnout.title}: ${mw.stressBurnout.score}% (${mw.stressBurnout.level})  |  ${mw.anxietyIndex.title}: ${mw.anxietyIndex.score}% (${mw.anxietyIndex.level})  |  ${mw.moodBalance.title}: ${mw.moodBalance.score}% (${mw.moodBalance.level})",
+            9f,
+            "#0D9488",
+            bold = true,
+            lineHeight = 13.5f
+        )
+        if (assessment.behavioralTriggers.isNotBlank()) {
+            drawWrapped("Behavioral Triggers / Notes: ${assessment.behavioralTriggers}", 8.5f, "#475569", lineHeight = 12.5f)
+        }
+        drawWrapped("Sleep & Support: ${mw.sleepSummary} Tele-MANAS (India): 14416.", 8.5f, "#475569", lineHeight = 12.5f)
 
         yPos += 4f
         drawWrapped("3. Optional Lab & History Parameters (Missing Shown As Not Provided):", 11.5f, "#0F172A", bold = true, lineHeight = 17f)
@@ -692,7 +713,7 @@ private fun buildPdfDocument(context: Context, report: PredictionResults, assess
     yPos += 14f
 
     drawWrapped(
-        "Medical Limitations & Disclaimer: MediTrust AI provides experimental preventive screening, not medical diagnoses, prescriptions, or instructions to stop prescribed medication. Trained ML models used a synthetic 1,500-row dataset and are not externally validated. Consult a qualified clinician. For emergencies in India, call 112.",
+        "Medical Limitations & Disclaimer: MindTrack AI provides experimental preventive screening, not medical diagnoses, psychiatric diagnoses, prescriptions, or instructions to stop prescribed medication. Trained ML models used a synthetic 1,500-row dataset and are not externally validated. Consult a qualified clinician. For medical emergencies in India call 112; for mental crisis support call Tele-MANAS 14416.",
         8f,
         "#334155",
         lineHeight = 11.5f
@@ -709,7 +730,7 @@ private fun buildPdfDocument(context: Context, report: PredictionResults, assess
 }
 
 fun exportPdfToDownloads(context: Context, report: PredictionResults, assessment: AssessmentData?): PdfExportResult? {
-    val fileName = "MediTrust_AI_Report.pdf"
+    val fileName = "MindTrack_AI_Report.pdf"
     val pdfDocument = try {
         buildPdfDocument(context, report, assessment)
     } catch (e: Exception) {

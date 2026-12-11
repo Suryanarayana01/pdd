@@ -62,6 +62,11 @@ const EMERGENCY_KEYWORDS = [
   'numbness',
   'severe pain',
   'chest tightness',
+  'self-harm',
+  'crisis thoughts',
+  'suicide',
+  'kill myself',
+  'end my life',
 ];
 
 const GREETING_KEYWORDS = ['hello', 'hi', 'hey', 'good morning', 'good afternoon', 'good evening', 'help', 'who are you'];
@@ -80,20 +85,20 @@ export function createTimestamp(): string {
 export function getSuggestedQuestions(results: PredictionResults | null): string[] {
   if (!results) {
     return [
-      'What can MediTrust AI Bot help me with?',
+      'What can MindTrack AI Bot help me with?',
+      'How can I manage stress and improve sleep quality?',
       'What are normal blood pressure and fasting sugar ranges?',
-      'How is my Health Score calculated?',
-      'What are signs of a medical emergency?',
+      'What are signs of a medical or mental health crisis?',
     ];
   }
 
   return [
     'Explain my overall prediction results',
+    'Explain my stress, anxiety, and mood wellness scores',
     `Why is my diabetes risk ${results.diabetes.riskLevel.toLowerCase()}?`,
     'What does my heart disease risk mean?',
-    'How can I lower my blood pressure risk?',
-    'Give me diet and exercise tips for my vitals',
-    'What are signs of a medical emergency?',
+    'Give me lifestyle and mindfulness tips for my results',
+    'What are signs of a medical or mental health crisis?',
   ];
 }
 
@@ -143,6 +148,21 @@ export function processHealthQuestion(
   const trimmed = query.trim();
   const q = trimmed.toLowerCase();
 
+  if (
+    q.includes('self-harm') ||
+    q.includes('suicide') ||
+    q.includes('kill myself') ||
+    q.includes('end my life') ||
+    q.includes('crisis thoughts')
+  ) {
+    return {
+      sender: 'ai',
+      isEmergency: true,
+      content:
+        'URGENT MENTAL HEALTH CRISIS ALERT: You do not have to carry this alone. Please call Tele-MANAS (India) at 14416 or 1800-891-4416 right now for free 24/7 confidential support, or call 112 / go to your nearest hospital emergency department immediately.',
+    };
+  }
+
   if (EMERGENCY_KEYWORDS.some((kw) => q.includes(kw))) {
     return {
       sender: 'ai',
@@ -156,8 +176,8 @@ export function processHealthQuestion(
     return {
       sender: 'ai',
       content: results
-        ? `Hello! I am your MediTrust AI Health Assistant. I have your latest risk predictions ready (Diabetes ${results.diabetes.riskPercentage}%, Hypertension ${results.hypertension.riskPercentage}%, Heart Disease ${results.heartDisease.riskPercentage}%). Ask me about any condition, your contributing factors, or lifestyle recommendations.`
-        : 'Hello! I am your MediTrust AI Health Assistant. I can explain Diabetes, Hypertension, and Heart Disease risk factors, normal clinical vital ranges, and lifestyle habits. Complete a New Assessment anytime so I can personalize answers using your own vitals.',
+        ? `Hello! I am your MindTrack AI Mental Wellness & Health Assistant. I have your latest check-in ready${results.mentalWellness ? ` (Mental Wellness ${results.mentalWellness.overallWellnessScore}/100` : ''}, Diabetes ${results.diabetes.riskPercentage}%, Hypertension ${results.hypertension.riskPercentage}%, Heart Disease ${results.heartDisease.riskPercentage}%). Ask me about mood, stress, sleep, any risk factor, or healthy habits.`
+        : 'Hello! I am your MindTrack AI Mental Wellness & Health Assistant. I track real-time mood, stress, sleep, and behavioral triggers alongside Diabetes, Hypertension, Heart Disease, Stroke, Kidney, and Respiratory risks. Complete a New Assessment anytime so I can personalize your insights.',
     };
   }
 
@@ -176,7 +196,7 @@ export function processHealthQuestion(
     };
   }
 
-  if (q.includes('how is') || q.includes('health score') || q.includes('calculated')) {
+  if (q.includes('how is my health') || q.includes('health score') || q.includes('calculated')) {
     return {
       sender: 'ai',
       content:
@@ -190,6 +210,33 @@ export function processHealthQuestion(
       content:
         "I don't have a saved health assessment for your session yet. Please open 'New Assessment' to enter your vitals (age, BMI, blood pressure, fasting sugar, heart rate, habits, and symptoms). Once saved, I can break down your personal AI risk scores and explain every factor.",
     };
+  }
+
+  if (
+    q.includes('mood') ||
+    q.includes('stress') ||
+    q.includes('anxiety') ||
+    q.includes('sleep') ||
+    q.includes('burnout') ||
+    q.includes('mental') ||
+    q.includes('sad') ||
+    q.includes('depress')
+  ) {
+    const mw = results.mentalWellness;
+    if (mw) {
+      return {
+        sender: 'ai',
+        content: [
+          `Mental Wellness & Behavioral Analysis (Overall Wellness Index: ${mw.overallWellnessScore}/100):`,
+          `• Check-In: Mood "${assessment.moodState || 'Balanced / Neutral'}" | Stress ${assessment.stressLevel || 4}/10 | Sleep ${assessment.sleepHours || 7} hrs (${assessment.sleepQuality || 'Restful'}) | Focus ${assessment.focusEnergy || 'Moderate'}`,
+          `• ${mw.stressBurnout.title}: ${mw.stressBurnout.score}% (${mw.stressBurnout.level}) — ${mw.stressBurnout.primaryInsight}`,
+          `• ${mw.anxietyIndex.title}: ${mw.anxietyIndex.score}% (${mw.anxietyIndex.level}) — ${mw.anxietyIndex.primaryInsight}`,
+          `• ${mw.moodBalance.title}: ${mw.moodBalance.score}% (${mw.moodBalance.level}) — ${mw.moodBalance.primaryInsight}`,
+          '',
+          `Actionable Guidance: ${mw.stressBurnout.recommendation} Need immediate support? Call Tele-MANAS (India) 14416 anytime.`,
+        ].join('\n'),
+      };
+    }
   }
 
   if (q.includes('diabetes') || q.includes('sugar') || q.includes('glucose')) {
@@ -422,14 +469,19 @@ function buildPatientContextSummary(
     })
     .join('\n');
 
+  const mwLine = results.mentalWellness
+    ? `- Mental Wellness Context: Wellness Index ${results.mentalWellness.overallWellnessScore}/100 | Mood=${assessment.moodState || 'N/A'}, Stress=${assessment.stressLevel ?? 'N/A'}/10, Sleep=${assessment.sleepHours ?? 'N/A'}h (${assessment.sleepQuality || 'N/A'}), Focus=${assessment.focusEnergy ?? 'N/A'}/10 | Stress & Burnout ${results.mentalWellness.stressBurnout.score}%, Anxiety ${results.mentalWellness.anxietyIndex.score}%, Mood Risk ${results.mentalWellness.moodBalance.score}%`
+    : '';
+
   return [
     'Patient Health Assessment Context:',
     `- Demographics & Vitals: Age ${assessment.age}, Gender ${assessment.gender}, BMI ${bmi ?? 'N/A'} kg/m², BP ${assessment.bloodPressure} mmHg, Fasting Glucose ${assessment.bloodSugar} mg/dL, Resting HR ${assessment.heartRate} bpm`,
     `- Lifestyle: Smoking=${assessment.smokingStatus}, Exercise=${assessment.exerciseFrequency}`,
+    mwLine,
     `- Current Symptoms: ${assessment.symptoms.length > 0 ? assessment.symptoms.join(', ') : 'None reported'}`,
     '- AI Predictive Risk Summary:',
     riskLines,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 export async function askGeminiHealthBot(
@@ -464,8 +516,8 @@ export async function askGeminiHealthBot(
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
       const systemPrompt = [
-        'You are MediTrust AI Health Bot, a clear, empathetic, educational patient health assistant.',
-        'Use the patient assessment metrics, 6 disease risk predictions, and verified MedlinePlus/openFDA reference context provided below to answer clearly.',
+        'You are MindTrack AI Health & Mental Wellness Bot, a clear, empathetic, educational patient assistant.',
+        'Use the patient mental wellness metrics (mood, stress, sleep, focus, behavioral triggers), physical clinical metrics, 6 disease risk predictions, and verified MedlinePlus/openFDA reference context provided below to answer clearly.',
         'Strict medical safety rules: never provide definitive diagnoses, never prescribe medicines or dosages, never advise stopping prescribed medications, clearly distinguish general medical information from professional medical advice, and recommend consulting a qualified healthcare professional.',
         'When citing openFDA adverse event reports, explicitly note that reported events do not prove causation.',
         'If external reference lookup found no match for a requested medicine or condition, clearly say no verified MedlinePlus/openFDA record was found rather than inventing medical facts.',

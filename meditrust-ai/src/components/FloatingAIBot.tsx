@@ -86,9 +86,9 @@ export default function FloatingAIBot() {
             <div className="flex items-center gap-2">
               <Bot size={18} />
               <div>
-                <p className="text-sm font-bold leading-tight">MediTrust AI Bot</p>
+                <p className="text-sm font-bold leading-tight">MindTrack AI Bot</p>
                 <p className="text-[10px] text-teal-100">
-                  {geminiConnected ? 'Powered by Gemini 2.5 Flash' : 'Patient Health Assistant'}
+                  {geminiConnected ? 'Powered by Gemini 2.5 Flash' : 'Mental & Clinical Health Assistant'}
                 </p>
               </div>
             </div>
@@ -189,7 +189,7 @@ export default function FloatingAIBot() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Open MediTrust AI Bot"
+          aria-label="Open MindTrack AI Bot"
           className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold shadow-lg shadow-teal-600/30 transition-all cursor-pointer"
         >
           <Bot size={18} />

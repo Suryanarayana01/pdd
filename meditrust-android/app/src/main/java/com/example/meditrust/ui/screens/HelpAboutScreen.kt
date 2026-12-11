@@ -74,14 +74,14 @@ fun HelpAboutScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "MediTrust AI",
+                        text = "MindTrack AI",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 24.sp,
                         color = DarkNavy
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Explainable Artificial Intelligence for Predictive Healthcare",
+                        text = "AI Mental Wellness Monitoring & Predictive Healthcare",
                         fontSize = 12.sp,
                         color = SlateMedium,
                         fontWeight = FontWeight.Medium,
